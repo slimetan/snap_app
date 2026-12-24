@@ -1,5 +1,10 @@
 # Nhật ký
 
+## Phase 06 (2026-12-25)
+- 1.3.0. Giao diện mới: bảng màu tối và sáng, nút và thẻ bo tròn, không bóng đổ; đổi trong Tùy chọn, mặc định tối, nhớ cho lần sau.
+- Hộp thoại Tùy chọn vẽ lại; đổi ngôn ngữ rồi bấm Áp dụng thì đổi ngay cả chữ trong hộp thoại.
+- Ô chọn phím nhận được Print Screen; Delete để bỏ phím.
+
 ## Phase 05 (2026-12-25)
 - 1.2.0. Tùy chọn có nút Apply; phím tắt chạy cả khi Tùy chọn đang mở.
 - Thêm ô «Bấm Lưu thì lưu thẳng, không hỏi chỗ lưu» (mặc định bật).

@@ -69,6 +69,7 @@ fn main() {
             return;
         }
         config::load();
+        ui::theme_menus();
         overlay::register();
         frame::register();
         let module = GetModuleHandleW(null());
@@ -90,6 +91,14 @@ fn main() {
     }
 }
 
+/// Icon app cỡ nhỏ.
+pub fn small_icon() -> HICON {
+    unsafe {
+        let (w, h) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+        LoadImageW(GetModuleHandleW(null()), std::ptr::without_provenance(1), IMAGE_ICON, w, h, LR_SHARED)
+    }
+}
+
 fn tray(action: NOTIFY_ICON_MESSAGE, balloon: Option<&str>) {
     unsafe {
         let mut data = NOTIFYICONDATAW {
@@ -98,10 +107,7 @@ fn tray(action: NOTIFY_ICON_MESSAGE, balloon: Option<&str>) {
             uID: 1,
             uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
             uCallbackMessage: WM_TRAY,
-            hIcon: LoadImageW(
-                GetModuleHandleW(null()), std::ptr::without_provenance(1), IMAGE_ICON,
-                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED,
-            ),
+            hIcon: small_icon(),
             ..Default::default()
         };
         put(&mut data.szTip, tr(["snap_app: bấm để chụp màn hình", "snap_app: click to take a screenshot"]));
@@ -175,6 +181,7 @@ fn register_hotkeys() -> bool {
 /// Áp cấu hình vừa đổi trong Tùy chọn, kể cả khi hộp thoại còn mở.
 pub fn settings_changed() {
     tray(NIM_MODIFY, None); // chú thích của icon theo ngôn ngữ vừa chọn
+    ui::theme_menus();
     frame::sync();
     refresh_hotkeys();
 }

@@ -1,46 +1,49 @@
-// Mẫu 3 tab của Tùy chọn; app.rc nạp hai lần, T() chọn ngôn ngữ
+// Mẫu hộp thoại Tùy chọn; app.rc nạp hai lần, T() chọn ngôn ngữ.
+// Ô có số hiệu 1xx, 2xx, 3xx thuộc tab 1, 2, 3; options.rs ẩn / hiện theo đó và tự vẽ nút.
 #pragma code_page(65001)
 
-PAGE_GENERAL DIALOGEX 0, 0, 280, 164
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION T("Thông thường", "General")
-FONT 9, "Segoe UI"
+OPTIONS_DIALOG DIALOGEX 0, 0, 280, 230
+STYLE DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN
+EXSTYLE WS_EX_APPWINDOW
+CAPTION T("Tùy chọn", "Options")
+FONT 10, "Segoe UI"
 BEGIN
-    AUTOCHECKBOX T("Hiện các thông &báo lưu và sao chép", "Show save and copy &notifications"), 101, 10, 12, 255, 12
-    AUTOCHECKBOX T("Giữ &vị trí vùng đã chọn", "&Keep selected region"), 102, 10, 30, 255, 12
-    AUTOCHECKBOX T("Bao gồm &con trỏ chuột vào ảnh chụp màn hình", "Include mouse &cursor in screenshots"), 103, 10, 48, 255, 12
-    AUTOCHECKBOX T("&Tự mở khi Windows khởi động", "&Start with Windows"), 104, 10, 66, 255, 12
-    AUTOCHECKBOX T("Hiện &khung nổi trên màn hình", "Show &floating frame"), 105, 10, 84, 255, 12
-    LTEXT T("&Nơi lưu ảnh", "Save &to"), -1, 10, 105, 45, 10
-    EDITTEXT 106, 56, 103, 160, 13, ES_AUTOHSCROLL | ES_READONLY
-    PUSHBUTTON T("Chọn...", "Browse..."), 107, 220, 102, 45, 15
-    AUTOCHECKBOX T("Bấm &Lưu thì lưu thẳng, không hỏi chỗ lưu", "Save &directly without asking where"), 109, 56, 121, 210, 12
-    LTEXT "Ngôn ngữ / Lan&guage", -1, 10, 143, 90, 10
-    COMBOBOX 108, 160, 141, 105, 60, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
-END
+    AUTORADIOBUTTON T("Thông thường", "General"), 1001, 10, 9, 84, 16, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON T("Phím tắt", "Hotkeys"), 1002, 98, 9, 84, 16
+    AUTORADIOBUTTON T("Định dạng", "Format"), 1003, 186, 9, 84, 16
 
-PAGE_KEYS DIALOGEX 0, 0, 280, 164
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION T("Phím tắt", "Hotkeys")
-FONT 9, "Segoe UI"
-BEGIN
-    AUTOCHECKBOX T("&Chụp vùng", "&Capture region"), 201, 10, 13, 140, 12
-    CONTROL "", 202, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 12, 105, 14
-    AUTOCHECKBOX T("&Lưu ảnh (toàn màn hình)", "&Save full screen"), 203, 10, 33, 140, 12
-    CONTROL "", 204, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 32, 105, 14
-    AUTOCHECKBOX T("Chụp và lưu &khung nổi", "Capture and save &frame"), 205, 10, 53, 140, 12
-    CONTROL "", 206, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 52, 105, 14
-    LTEXT T("Phím này chỉ dùng khi khung nổi đang hiện.", "This key only works while the frame is visible."), -1, 22, 68, 240, 10
-END
+    AUTOCHECKBOX T("Hiện các thông &báo lưu và sao chép", "Show save and copy &notifications"), 101, 18, 40, 244, 14, WS_GROUP | WS_TABSTOP
+    AUTOCHECKBOX T("Giữ &vị trí vùng đã chọn", "&Keep selected region"), 102, 18, 57, 244, 14
+    AUTOCHECKBOX T("Bao gồm &con trỏ chuột vào ảnh chụp màn hình", "Include mouse &cursor in screenshots"), 103, 18, 74, 244, 14
+    AUTOCHECKBOX T("&Tự mở khi Windows khởi động", "&Start with Windows"), 104, 18, 91, 244, 14
+    AUTOCHECKBOX T("Hiện &khung nổi trên màn hình", "Show &floating frame"), 105, 18, 108, 244, 14
+    LTEXT T("Nơi lưu ảnh", "Save to"), 120, 18, 128, 54, 10
+    LTEXT "", 106, 74, 128, 130, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+    PUSHBUTTON T("Ch&ọn...", "&Browse..."), 107, 208, 125, 54, 15
+    AUTOCHECKBOX T("Bấm &Lưu thì lưu thẳng, không hỏi chỗ lưu", "Save &directly without asking where"), 109, 18, 143, 244, 14
+    LTEXT T("Ngôn ngữ / Language", "Ngôn ngữ / Language"), 121, 18, 163, 120, 10
+    AUTORADIOBUTTON "Tiếng Việt", 108, 142, 160, 59, 15, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "English", 110, 203, 160, 59, 15
+    LTEXT T("Giao diện", "Theme"), 122, 18, 181, 120, 10, WS_GROUP
+    AUTORADIOBUTTON T("Tối", "Dark"), 111, 142, 178, 59, 15, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON T("Sáng", "Light"), 112, 203, 178, 59, 15
 
-PAGE_FORMAT DIALOGEX 0, 0, 280, 164
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION T("Định dạng", "Format")
-FONT 9, "Segoe UI"
-BEGIN
-    LTEXT T("Định dạng ảnh &mặc định", "&Default image format"), -1, 10, 14, 140, 10
-    COMBOBOX 301, 160, 12, 105, 60, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
-    LTEXT T("&Chất lượng ảnh JPEG", "JPEG &quality"), -1, 10, 35, 140, 10
-    CONTROL "", 302, TRACKBAR_CLASS, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 156, 32, 85, 16
-    RTEXT "", 303, 243, 35, 20, 10
+    AUTOCHECKBOX T("&Chụp vùng", "&Capture region"), 201, 18, 41, 126, 14, WS_GROUP | WS_TABSTOP
+    PUSHBUTTON "", 202, 152, 40, 110, 16
+    AUTOCHECKBOX T("&Lưu ảnh (toàn màn hình)", "&Save full screen"), 203, 18, 61, 126, 14
+    PUSHBUTTON "", 204, 152, 60, 110, 16
+    AUTOCHECKBOX T("Chụp và lưu &khung nổi", "Capture and save &frame"), 205, 18, 81, 126, 14
+    PUSHBUTTON "", 206, 152, 80, 110, 16
+    LTEXT T("Bấm vào ô rồi gõ phím mới, Delete để bỏ phím. Phím khung nổi chỉ chạy khi khung đang hiện.", "Click a field and press the new key, Delete clears it. The frame key only works while the frame is visible."), 207, 18, 102, 244, 22
+
+    LTEXT T("Định dạng ảnh", "Image format"), 305, 18, 43, 120, 10
+    AUTORADIOBUTTON "PNG", 301, 142, 40, 59, 15, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "JPEG", 304, 203, 40, 59, 15
+    LTEXT T("Chất lượng ảnh JPEG", "JPEG quality"), 306, 18, 63, 120, 10, WS_GROUP
+    CONTROL "", 302, TRACKBAR_CLASS, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 138, 60, 102, 15
+    RTEXT "", 303, 242, 63, 20, 10
+
+    DEFPUSHBUTTON "OK", IDOK, 88, 206, 58, 16, WS_GROUP
+    PUSHBUTTON T("Huỷ", "Cancel"), IDCANCEL, 150, 206, 58, 16
+    PUSHBUTTON T("Áp dụng", "Apply"), 1010, 212, 206, 58, 16
 END

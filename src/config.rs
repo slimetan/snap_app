@@ -11,7 +11,7 @@ use crate::geom::Rect;
 use crate::{from_wide, wide};
 
 /// Số nguyên: cờ bật / tắt là 1 / 0.
-/// Phím tắt theo dạng của ô HOTKEY: byte thấp = mã phím, byte cao = Shift 1, Ctrl 2, Alt 4.
+/// Phím tắt: byte thấp = mã phím, byte cao = Shift 1, Ctrl 2, Alt 4.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Config {
     pub notify: i32,
@@ -29,6 +29,8 @@ pub struct Config {
     pub frame_key: i32,
     pub frame: Rect,
     pub english: i32,
+    /// 0 = giao diện tối.
+    pub light: i32,
     /// Nút Lưu ghi thẳng vào nơi lưu, 0 = hỏi chỗ lưu.
     pub save_direct: i32,
     /// Nơi lưu ảnh, rỗng = Pictures.
@@ -53,6 +55,7 @@ impl Default for Config {
             frame_key: 0x300 | VK_OEM_3 as i32,
             frame: Rect::new(200, 200, 1280, 720),
             english: 0,
+            light: 0,
             save_direct: 1,
             save_base: String::new(),
             font: Font { face: "Segoe UI".into(), pt: 14, style: 0 },
@@ -91,7 +94,7 @@ impl Field for String {
 }
 
 impl Config {
-    fn fields(&mut self) -> [(&'static str, &mut dyn Field); 22] {
+    fn fields(&mut self) -> [(&'static str, &mut dyn Field); 23] {
         [
             ("notify", &mut self.notify),
             ("keep_region", &mut self.keep_region),
@@ -110,6 +113,7 @@ impl Config {
             ("frame_right", &mut self.frame.r),
             ("frame_bottom", &mut self.frame.b),
             ("english", &mut self.english),
+            ("light", &mut self.light),
             ("save_direct", &mut self.save_direct),
             ("save_base", &mut self.save_base),
             ("font_face", &mut self.font.face),
@@ -174,7 +178,7 @@ pub fn update(change: impl FnOnce(&mut Config)) {
     }
 }
 
-/// Đổi mã của ô HOTKEY sang (modifier, mã phím) cho `RegisterHotKey`: hai bên đảo chỗ Shift và Alt.
+/// Đổi phím trong cấu hình sang (modifier, mã phím) cho `RegisterHotKey`: hai bên đảo chỗ Shift và Alt.
 pub fn hotkey_parts(key: i32) -> (u32, u32) {
     let flags = (key >> 8) as u32;
     let mut mods = MOD_NOREPEAT;

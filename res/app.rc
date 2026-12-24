@@ -5,18 +5,12 @@
 1 ICON "app.ico"
 1 RT_MANIFEST "app.manifest"
 
-#define PAGE_GENERAL 10
-#define PAGE_KEYS 11
-#define PAGE_FORMAT 12
+#define OPTIONS_DIALOG 10
 #define T(vi, en) vi
 #include "pages.rc"
 
-#undef PAGE_GENERAL
-#undef PAGE_KEYS
-#undef PAGE_FORMAT
+#undef OPTIONS_DIALOG
 #undef T
-#define PAGE_GENERAL 20
-#define PAGE_KEYS 21
-#define PAGE_FORMAT 22
+#define OPTIONS_DIALOG 20
 #define T(vi, en) en
 #include "pages.rc"

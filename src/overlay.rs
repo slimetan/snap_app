@@ -426,9 +426,9 @@ impl Overlay {
             SetBkColor(dc, 0xFFFFFF);
             FrameRect(dc, &to_win(sel.inflate(1)), brush);
             DeleteObject(brush);
-            for (_, _, r) in sel.handles(dpi_px(6) | 1) {
+            for (_, _, r) in sel.handles(dpi_px(8) | 1) {
                 fill(dc, r, 0xFFFFFF);
-                fill(dc, r.inflate(-1), 0);
+                fill(dc, r.inflate(-1), theme().primary);
             }
         }
 
@@ -437,12 +437,16 @@ impl Overlay {
             label += &format!("  {} {}", tr(["nét", "width"]), self.width);
         }
         let size = text_size(dc, &label, dpi_px(LABEL_PX));
-        let (w, h) = (size.0 + dpi_px(8), size.1 + dpi_px(4));
+        let (w, h) = (size.0 + dpi_px(20), size.1 + dpi_px(4));
         let y = if sel.t - h - dpi_px(5) >= l.mon.t { sel.t - h - dpi_px(5) } else { sel.t + dpi_px(5) };
         tag(dc, Rect::new(sel.l.min(l.mon.r - w).max(l.mon.l), y, w, h), &label, dpi_px(LABEL_PX));
 
         if !matches!(self.drag, Drag::None) {
             return;
+        }
+        let t = theme();
+        for bar in [Some(l.side), Some(l.bar), l.text].into_iter().flatten() {
+            panel(dc, bar, l.btn / 2, t.surface, t.outline);
         }
         for (r, button, glyph, _) in Self::buttons(&l) {
             let on = match button {
@@ -450,32 +454,35 @@ impl Overlay {
                 Button::FontStyle(flag) => self.font.style & flag != 0,
                 _ => false,
             };
-            let bg = if on { 0xF0C8A0 } else if self.hover == Some(button) { 0xF7E3CF } else { 0xF3F3F3 };
-            fill(dc, r, bg);
+            if on || self.hover == Some(button) {
+                let body = if on { t.picked } else { t.outline };
+                panel(dc, r.inflate(-dpi_px(2)), l.btn / 2, body, body);
+            }
+            let ink = if on { t.on_picked } else { t.text_dim };
             let (a, z) = ((r.l + r.w() * 3 / 10, r.b - r.h() * 3 / 10), (r.r - r.w() * 3 / 10, r.t + r.h() * 3 / 10));
             match button {
                 Button::Tool(k @ (Kind::Line | Kind::Arrow | Kind::Box)) => {
-                    let mut icon = Shape::new(k, 0x202020, dpi_px(if k == Kind::Arrow { 1 } else { 2 }), a);
+                    let mut icon = Shape::new(k, swap_rb(ink), dpi_px(if k == Kind::Arrow { 1 } else { 2 }), a);
                     icon.drag_to(z);
                     draw_shapes(dc, [&icon], r, (0, 0));
                 }
                 Button::Color => {
                     let c = Rect::from_points(a, z);
-                    fill(dc, c.inflate(dpi_px(2)), 0x808080);
+                    fill(dc, c.inflate(dpi_px(2)), t.text_dim);
                     fill(dc, c.inflate(dpi_px(1)), swap_rb(self.color));
                 }
                 Button::FontFace => {
                     let label = format!("{}  {}", self.font.face, self.font.pt);
-                    text(dc, &label, r.inflate(-dpi_px(4)), "Segoe UI", dpi_px(13), 0, 0x202020);
+                    text(dc, &label, r.inflate(-dpi_px(4)), "Segoe UI", dpi_px(13), 0, t.text);
                 }
-                Button::FontStyle(flag) => text(dc, glyph, r, "Segoe UI", dpi_px(16), flag, 0x202020),
-                _ => text(dc, glyph, r, ICONS, dpi_px(15), 0, 0x202020),
+                Button::FontStyle(flag) => text(dc, glyph, r, "Segoe UI", dpi_px(16), flag, ink),
+                _ => text(dc, glyph, r, ICONS, dpi_px(15), 0, ink),
             }
         }
         if let Some((r, _, _, hint)) = Self::buttons(&l).find(|b| Some(b.1) == self.hover) {
             let hint = tr(hint);
             let size = text_size(dc, hint, dpi_px(13));
-            let (w, h) = (size.0 + dpi_px(12), size.1 + dpi_px(6));
+            let (w, h) = (size.0 + dpi_px(20), size.1 + dpi_px(8));
             let gap = dpi_px(6);
             let (x, y) = if r.l == l.side.l && r.b <= l.side.b && r.t >= l.side.t {
                 (if r.l - gap - w >= l.mon.l { r.l - gap - w } else { r.r + gap }, r.t + (r.h() - h) / 2)

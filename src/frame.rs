@@ -19,7 +19,6 @@ use crate::{SAVE_FAILED, alert, config, notify, options, output, refresh_hotkeys
 
 const CLASS: *const u16 = w!("snap_app_frame");
 const MESSAGE_TIMER: usize = 1;
-const BLUE: COLORREF = 0xEB6325;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Button {
@@ -143,7 +142,11 @@ pub fn sync() {
                 DestroyWindow(hwnd);
                 return;
             }
-            _ => return,
+            Some(hwnd) => {
+                InvalidateRect(hwnd, null(), 0); // giao diện sáng / tối có thể vừa đổi
+                return;
+            }
+            None => return,
         }
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, w!("snap_app"), WS_POPUP,
@@ -286,7 +289,7 @@ impl Frame {
         let local = |r: Rect| Rect { l: r.l - w.l, t: r.t - w.t, r: r.r - w.l, b: r.b - w.t };
         let (b, a) = (local(p.border), local(self.area));
         for edge in [Rect { b: a.t, ..b }, Rect { t: a.b, ..b }, Rect { r: a.l, ..b }, Rect { l: a.r, ..b }] {
-            fill(dc, edge, BLUE);
+            fill(dc, edge, theme().primary);
         }
         // thanh tiêu đề vẽ qua ảnh đệm cho khỏi nháy
         let Some(buffer) = Bitmap::new(p.strip.w(), p.strip.h()) else { return };
@@ -297,18 +300,19 @@ impl Frame {
 
     fn paint_strip(&self, dc: HDC, p: &Parts) {
         let (all, icon) = (Rect::new(0, 0, p.strip.w(), p.strip.h()), 15 * p.btn / 28);
-        fill(dc, all, 0x202020);
+        let t = theme();
+        fill(dc, all, t.surface);
         for (r, button, glyph, _) in p.buttons() {
             let r = Rect::new(r.l - p.strip.l, 0, p.btn, p.btn);
             if self.hover == Some(button) {
-                fill(dc, r, BLUE);
+                fill(dc, r, t.outline);
             }
-            text(dc, glyph, r, ICONS, icon, 0, 0xFFFFFF);
+            text(dc, glyph, r, ICONS, icon, 0, t.text_dim);
         }
         let hint = p.buttons().find(|b| Some(b.1) == self.hover).map(|b| tr(b.3));
         let size = format!("{} x {}", self.area.w(), self.area.h());
         let label = Rect { r: all.r - p.btn * BUTTONS.len() as i32, ..all };
-        text(dc, self.message.or(hint).unwrap_or(&size), label, "Segoe UI", icon, 0, 0xFFFFFF);
+        text(dc, self.message.or(hint).unwrap_or(&size), label, "Segoe UI", icon, 0, t.text);
     }
 }
 
