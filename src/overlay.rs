@@ -7,15 +7,15 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows_sys::Win32::UI::Controls::Dialogs::*;
-use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::w;
 
-use crate::bitmap::{Bitmap, grab_screen};
-use crate::draw::{Gdiplus, Kind, Shape, draw_shapes};
-use crate::geom::{Rect, place_bars};
-use crate::{alert, config, notify, output, wide};
+use crate::bitmap::{Bitmap, grab};
+use crate::draw::{Font, Gdiplus, Kind, Shape, caret, draw_shapes};
+use crate::geom::{Rect, place_bars, place_text_bar};
+use crate::ui::*;
+use crate::{alert, config, from_wide, notify, output, wide};
 
 const CLASS: *const u16 = w!("snap_app_overlay");
 
@@ -24,6 +24,9 @@ enum Button {
     Tool(Kind),
     Color,
     Undo,
+    FontFace,
+    FontSize(i32),
+    FontStyle(i32),
     Print,
     Copy,
     Save,
@@ -47,6 +50,21 @@ const BAR: [(Button, &str, &str); 4] = [
     (Button::Save, "\u{E74E}", "Lưu (Ctrl+S)"),
     (Button::Close, "\u{E711}", "Đóng (Esc)"),
 ];
+
+/// Thanh chỉnh chữ, chỉ hiện khi cầm công cụ Chữ. Nút đầu rộng `FONT_UNITS` nút, ghi tên font và cỡ.
+const TEXT: [(Button, &str, &str); 7] = [
+    (Button::FontFace, "", "Chọn font chữ"),
+    (Button::FontSize(-1), "\u{E738}", "Chữ nhỏ hơn (lăn chuột)"),
+    (Button::FontSize(1), "\u{E710}", "Chữ to hơn (lăn chuột)"),
+    (Button::FontStyle(Font::BOLD), "B", "Đậm"),
+    (Button::FontStyle(Font::UNDERLINE), "U", "Gạch chân"),
+    (Button::FontStyle(Font::ITALIC), "I", "Nghiêng"),
+    (Button::FontStyle(Font::STRIKE), "S", "Gạch ngang"),
+];
+const FONT_UNITS: i32 = 6;
+
+/// Cỡ chữ của nhãn kích thước vùng chọn.
+const LABEL_PX: i32 = 18;
 
 enum Drag {
     None,
@@ -80,6 +98,9 @@ struct Overlay {
     tool: Option<Kind>,
     color: u32,
     width: i32,
+    font: Font,
+    /// Tên file gợi ý, theo lúc chụp.
+    name: String,
     shapes: Vec<Shape>,
     typing: bool,
     hover: Option<Button>,
@@ -90,6 +111,7 @@ struct Overlay {
 struct Layout {
     side: Rect,
     bar: Rect,
+    text: Option<Rect>,
     btn: i32,
     mon: Rect,
 }
@@ -115,9 +137,11 @@ pub fn open() {
         return;
     }
     let cfg = config::get();
-    let Some((shot, x, y)) = grab_screen(cfg.cursor != 0) else {
+    let Rect { l: x, t: y, .. } = virtual_screen();
+    let Some(shot) = grab(virtual_screen(), cfg.cursor != 0) else {
         return alert("Không chụp được màn hình.");
     };
+    let name = output::time_name();
     let Some(back) = Bitmap::new(shot.w, shot.h) else {
         return alert("Không đủ bộ nhớ để chụp màn hình.");
     };
@@ -142,6 +166,8 @@ pub fn open() {
             tool: None,
             color: last.color,
             width: last.width,
+            font: cfg.font,
+            name,
             shapes: Vec::new(),
             typing: false,
             hover: None,
@@ -162,19 +188,13 @@ impl Overlay {
     }
 
     fn layout(&self, sel: Rect) -> Layout {
-        let mut dpi = (96, 96);
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
-        unsafe {
-            let corner = POINT { x: sel.r - 1 + self.origin.0, y: sel.b - 1 + self.origin.1 };
-            let mon = MonitorFromPoint(corner, MONITOR_DEFAULTTONEAREST);
-            GetMonitorInfoW(mon, &mut info);
-            GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1);
-        }
-        let m = info.rcMonitor;
-        let mon = Rect::new(m.left - self.origin.0, m.top - self.origin.1, m.right - m.left, m.bottom - m.top);
-        let btn = 28 * dpi.0 as i32 / 96;
+        let (m, dpi) = monitor_at((sel.r - 1 + self.origin.0, sel.b - 1 + self.origin.1));
+        let mon = Rect::new(m.l - self.origin.0, m.t - self.origin.1, m.w(), m.h());
+        let btn = 28 * dpi / 96;
         let (side, bar) = place_bars(sel, mon, btn, btn / 5, SIDE.len() as i32, BAR.len() as i32);
-        Layout { side, bar, btn, mon }
+        let units = FONT_UNITS + TEXT.len() as i32 - 1;
+        let text = (self.tool == Some(Kind::Text)).then(|| place_text_bar(sel, side, bar, mon, units * btn, btn, btn / 5));
+        Layout { side, bar, text, btn, mon }
     }
 
     /// Các nút đang hiện: ô, nút, ký tự, chú thích.
@@ -182,7 +202,13 @@ impl Overlay {
         let (side, bar, n) = (l.side, l.bar, l.btn);
         let a = SIDE.iter().enumerate().map(move |(i, b)| (Rect::new(side.l, side.t + i as i32 * n, n, n), b.0, b.1, b.2));
         let b = BAR.iter().enumerate().map(move |(i, b)| (Rect::new(bar.l + i as i32 * n, bar.t, n, n), b.0, b.1, b.2));
-        a.chain(b)
+        let c = l.text.into_iter().flat_map(move |t| {
+            TEXT.iter().enumerate().map(move |(i, b)| {
+                let (x, w) = if i == 0 { (0, FONT_UNITS) } else { (FONT_UNITS + i as i32 - 1, 1) };
+                (Rect::new(t.l + x * n, t.t, w * n, n), b.0, b.1, b.2)
+            })
+        });
+        a.chain(b).chain(c)
     }
 
     fn button_at(&self, p: (i32, i32)) -> Option<Button> {
@@ -199,7 +225,10 @@ impl Overlay {
         let Some(sel) = self.sel else { return };
         let l = self.layout(sel);
         // chú thích của nút nằm cách thanh nút không quá 7 nút
-        let r = sel.inflate(l.btn * 2).union(&l.side.inflate(l.btn * 7)).union(&l.bar.inflate(l.btn * 7));
+        let mut r = sel.inflate(l.btn * 2).union(&l.side.inflate(l.btn * 7)).union(&l.bar.inflate(l.btn * 7));
+        if let Some(t) = l.text {
+            r = r.union(&t.inflate(l.btn * 7));
+        }
         unsafe { InvalidateRect(self.hwnd, &to_win(r), 0) };
     }
 
@@ -219,16 +248,22 @@ impl Overlay {
 
     /// Trả nút được bấm, nếu có.
     fn mouse_down(&mut self, p: (i32, i32)) -> Option<Button> {
-        self.end_typing();
         if let Some(b) = self.button_at(p) {
+            // chỉnh kiểu chữ thì áp vào ô đang gõ, bấm nút khác thì chốt ô đó
+            if !matches!(b, Button::FontFace | Button::FontSize(_) | Button::FontStyle(_) | Button::Color) {
+                self.end_typing();
+            }
             return Some(b);
         }
+        self.end_typing();
         unsafe { SetCapture(self.hwnd) };
         match (self.sel, self.handle_at(p)) {
             (Some(sel), Some((hx, hy))) => self.drag = Drag::Resize(hx, hy, sel),
             (Some(sel), None) if sel.contains(p) => match self.tool {
                 Some(kind) => {
-                    self.shapes.push(Shape::new(kind, self.color, self.width, p));
+                    let mut shape = Shape::new(kind, self.color, self.width, p);
+                    shape.font = self.font.clone();
+                    self.shapes.push(shape);
                     self.typing = kind == Kind::Text;
                     self.drag = Drag::Draw;
                 }
@@ -277,9 +312,27 @@ impl Overlay {
     }
 
     fn wheel(&mut self, up: bool) {
-        self.width = (self.width + if up { 1 } else { -1 }).clamp(1, 30);
-        if (self.typing || matches!(self.drag, Drag::Draw)) && let Some(s) = self.shapes.last_mut() {
+        let step = if up { 1 } else { -1 };
+        if self.tool == Some(Kind::Text) {
+            return self.resize_font(step);
+        }
+        self.width = (self.width + step).clamp(1, 30);
+        if matches!(self.drag, Drag::Draw) && let Some(s) = self.shapes.last_mut() {
             s.width = self.width;
+        }
+        self.refresh();
+    }
+
+    fn resize_font(&mut self, step: i32) {
+        self.font.pt = (self.font.pt + step).clamp(Font::MIN_PT, Font::MAX_PT);
+        self.apply_text_look();
+    }
+
+    /// Áp font và màu hiện tại vào ô chữ đang gõ.
+    fn apply_text_look(&mut self) {
+        if self.typing && let Some(s) = self.shapes.last_mut() {
+            s.font = self.font.clone();
+            s.color = self.color;
         }
         self.refresh();
     }
@@ -311,9 +364,7 @@ impl Overlay {
             return IDC_ARROW;
         }
         match self.handle_at(p) {
-            Some((0, _)) => IDC_SIZENS,
-            Some((_, 0)) => IDC_SIZEWE,
-            Some((x, y)) => if x == y { IDC_SIZENWSE } else { IDC_SIZENESW },
+            Some((hx, hy)) => resize_cursor(hx, hy),
             None => match (self.tool, self.sel) {
                 (Some(Kind::Text), Some(s)) if s.contains(p) => IDC_IBEAM,
                 (None, Some(s)) if s.contains(p) => IDC_SIZEALL,
@@ -342,11 +393,7 @@ impl Overlay {
         let (dc, d) = (self.back.dc, dirty);
         unsafe { BitBlt(dc, d.l, d.t, d.w(), d.h(), self.shot.dc, d.l, d.t, SRCCOPY) };
         let sel = self.sel.unwrap_or_default();
-        // ô chữ đang gõ được vẽ riêng kèm dấu nháy ở `paint_controls`
-        let done = &self.shapes[..self.shapes.len() - self.typing as usize];
-        if !done.is_empty() {
-            draw_shapes(dc, done, sel.intersect(&dirty), (0, 0));
-        }
+        draw_shapes(dc, &self.shapes, sel.intersect(&dirty), (0, 0));
         self.dim_outside(sel, dirty);
         if self.sel.is_some() {
             self.paint_controls(sel);
@@ -373,9 +420,7 @@ impl Overlay {
         let dpi_px = |n: i32| n * l.btn / 28;
         unsafe {
             if self.typing && let Some(s) = self.shapes.last() {
-                let mut caret = Shape::new(Kind::Text, s.color, s.width, s.pts[0]);
-                caret.text = s.text.iter().copied().chain([b'|' as u16]).collect();
-                draw_shapes(dc, [&caret], sel, (0, 0));
+                fill(dc, caret(dc, s).intersect(&sel), swap_rb(s.color));
             }
             let brush = CreateHatchBrush(HS_BDIAGONAL, 0);
             SetBkColor(dc, 0xFFFFFF);
@@ -388,19 +433,23 @@ impl Overlay {
         }
 
         let mut label = format!("{}x{}", sel.w(), sel.h());
-        if self.tool.is_some() {
+        if self.tool.is_some_and(|k| k != Kind::Text) {
             label += &format!("  nét {}", self.width);
         }
-        let size = text_size(dc, &label, dpi_px(13));
+        let size = text_size(dc, &label, dpi_px(LABEL_PX));
         let (w, h) = (size.0 + dpi_px(8), size.1 + dpi_px(4));
         let y = if sel.t - h - dpi_px(5) >= l.mon.t { sel.t - h - dpi_px(5) } else { sel.t + dpi_px(5) };
-        tag(dc, Rect::new(sel.l.min(l.mon.r - w).max(l.mon.l), y, w, h), &label, dpi_px(13));
+        tag(dc, Rect::new(sel.l.min(l.mon.r - w).max(l.mon.l), y, w, h), &label, dpi_px(LABEL_PX));
 
         if !matches!(self.drag, Drag::None) {
             return;
         }
         for (r, button, glyph, _) in Self::buttons(&l) {
-            let on = matches!(button, Button::Tool(k) if Some(k) == self.tool);
+            let on = match button {
+                Button::Tool(k) => Some(k) == self.tool,
+                Button::FontStyle(flag) => self.font.style & flag != 0,
+                _ => false,
+            };
             let bg = if on { 0xF0C8A0 } else if self.hover == Some(button) { 0xF7E3CF } else { 0xF3F3F3 };
             fill(dc, r, bg);
             let (a, z) = ((r.l + r.w() * 3 / 10, r.b - r.h() * 3 / 10), (r.r - r.w() * 3 / 10, r.t + r.h() * 3 / 10));
@@ -415,7 +464,12 @@ impl Overlay {
                     fill(dc, c.inflate(dpi_px(2)), 0x808080);
                     fill(dc, c.inflate(dpi_px(1)), swap_rb(self.color));
                 }
-                _ => text(dc, glyph, r, w!("Segoe MDL2 Assets"), dpi_px(15), 0x202020),
+                Button::FontFace => {
+                    let label = format!("{}  {}", self.font.face, self.font.pt);
+                    text(dc, &label, r.inflate(-dpi_px(4)), "Segoe UI", dpi_px(13), 0, 0x202020);
+                }
+                Button::FontStyle(flag) => text(dc, glyph, r, "Segoe UI", dpi_px(16), flag, 0x202020),
+                _ => text(dc, glyph, r, ICONS, dpi_px(15), 0, 0x202020),
             }
         }
         if let Some((r, _, _, hint)) = Self::buttons(&l).find(|b| Some(b.1) == self.hover) {
@@ -432,56 +486,40 @@ impl Overlay {
     }
 }
 
-fn to_win(r: Rect) -> RECT {
-    RECT { left: r.l, top: r.t, right: r.r, bottom: r.b }
-}
-
-/// GDI dùng 0xBBGGRR, GDI+ dùng 0xRRGGBB.
-fn swap_rb(c: u32) -> u32 {
-    (c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF
-}
-
-fn fill(dc: HDC, r: Rect, color: COLORREF) {
-    unsafe {
-        SetDCBrushColor(dc, color);
-        FillRect(dc, &to_win(r), GetStockObject(DC_BRUSH));
-    }
-}
-
-fn with_font<T>(dc: HDC, face: *const u16, px: i32, f: impl FnOnce() -> T) -> T {
-    unsafe {
-        let font = CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, face);
-        let old = SelectObject(dc, font);
-        let out = f();
-        SelectObject(dc, old);
-        DeleteObject(font);
-        out
-    }
-}
-
-fn text(dc: HDC, s: &str, r: Rect, face: *const u16, px: i32, color: COLORREF) {
-    let s = wide(s);
-    with_font(dc, face, px, || unsafe {
-        SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, color);
-        DrawTextW(dc, s.as_ptr(), -1, &mut to_win(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    })
-}
-
-fn text_size(dc: HDC, s: &str, px: i32) -> (i32, i32) {
-    let s = wide(s);
-    let mut size = SIZE { cx: 0, cy: 0 };
-    with_font(dc, w!("Segoe UI"), px, || unsafe { GetTextExtentPoint32W(dc, s.as_ptr(), s.len() as i32 - 1, &mut size) });
-    (size.cx, size.cy)
-}
-
-fn tag(dc: HDC, r: Rect, s: &str, px: i32) {
-    fill(dc, r, 0x202020);
-    text(dc, s, r, w!("Segoe UI"), px, 0xFFFFFF);
-}
-
 fn ctrl_down() -> bool {
     unsafe { GetKeyState(VK_CONTROL as i32) < 0 }
+}
+
+/// Hộp thoại font của Windows: font, cỡ, đậm, nghiêng. Gạch chân, gạch ngang và màu giữ theo nút trên thanh.
+unsafe fn pick_font(owner: HWND, now: &Font) -> Option<Font> {
+    let has = |flag: i32| (now.style & flag != 0) as u8;
+    let mut log = LOGFONTW {
+        lfHeight: -now.px(),
+        lfWeight: if has(Font::BOLD) != 0 { 700 } else { 400 },
+        lfItalic: has(Font::ITALIC),
+        lfCharSet: DEFAULT_CHARSET as _,
+        ..std::mem::zeroed()
+    };
+    let last = log.lfFaceName.len() - 1;
+    log.lfFaceName.iter_mut().zip(now.face.encode_utf16().take(last)).for_each(|(a, b)| *a = b);
+    let mut dlg = CHOOSEFONTW {
+        lStructSize: size_of::<CHOOSEFONTW>() as u32,
+        hwndOwner: owner,
+        lpLogFont: &mut log,
+        Flags: CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_SCALABLEONLY | CF_NOVERTFONTS,
+        ..Default::default()
+    };
+    if ChooseFontW(&mut dlg) == 0 {
+        return None;
+    }
+    let mut style = now.style & (Font::UNDERLINE | Font::STRIKE);
+    if log.lfWeight >= 600 {
+        style |= Font::BOLD;
+    }
+    if log.lfItalic != 0 {
+        style |= Font::ITALIC;
+    }
+    Some(Font { face: from_wide(&log.lfFaceName), pt: (dlg.iPointSize / 10).clamp(Font::MIN_PT, Font::MAX_PT), style })
 }
 
 /// Làm việc của một nút. Hộp thoại mở vòng lặp tin nhắn riêng và gọi lại `wnd_proc`,
@@ -489,6 +527,7 @@ fn ctrl_down() -> bool {
 unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
     match button {
         Button::Tool(k) => {
+            (*state).refresh(); // xoá thanh chỉnh chữ trước khi nó đổi chỗ / biến mất
             (*state).tool = if (*state).tool == Some(k) { None } else { Some(k) };
             (*state).refresh();
         }
@@ -507,7 +546,19 @@ unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
                 (*state).color = swap_rb(dlg.rgbResult);
             }
             PALETTE.set(palette);
-            (*state).refresh();
+            (*state).apply_text_look();
+        }
+        Button::FontSize(step) => (*state).resize_font(step),
+        Button::FontStyle(flag) => {
+            (*state).font.style ^= flag;
+            (*state).apply_text_look();
+        }
+        Button::FontFace => {
+            let font = (*state).font.clone();
+            if let Some(font) = pick_font(hwnd, &font) {
+                (*state).font = font;
+                (*state).apply_text_look();
+            }
         }
         Button::Close => {
             DestroyWindow(hwnd);
@@ -517,7 +568,7 @@ unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
             let done = match button {
                 Button::Copy => output::copy(hwnd, &mut img).then_some("Đã sao chép ảnh.".to_string()).ok_or("Không ghi được vào clipboard, app khác đang giữ."),
                 Button::Save => {
-                    let Some(path) = output::ask_path(hwnd) else { return };
+                    let Some(path) = output::ask_path(hwnd, &(*state).name.clone()) else { return };
                     output::encode(&path, &mut img, config::get().quality).then(|| format!("Đã lưu {}", path.display())).ok_or("Không lưu được ảnh vào chỗ đã chọn.")
                 }
                 _ => {
@@ -566,7 +617,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let mut p = POINT { x: 0, y: 0 };
             GetCursorPos(&mut p);
             ScreenToClient(hwnd, &mut p);
-            SetCursor(LoadCursorW(null_mut(), (*state).cursor((p.x, p.y))));
+            set_cursor((*state).cursor((p.x, p.y)));
             return 1;
         }
         WM_CHAR => (*state).char_typed(wp as u16),
@@ -593,6 +644,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let s = Box::from_raw(state);
             LAST.set(Last { sel: s.sel, color: s.color, width: s.width });
             IS_OPEN.set(false);
+            config::update(|c| c.font = s.font.clone());
             drop(s);
             // hộp thoại lưu / in kéo theo nhiều DLL của Explorer, trả RAM đó lại cho máy
             SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);

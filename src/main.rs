@@ -5,10 +5,12 @@
 mod bitmap;
 mod config;
 mod draw;
+mod frame;
 mod geom;
 mod options;
 mod output;
 mod overlay;
+mod ui;
 
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -19,18 +21,21 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::w;
 
-const CLASS: *const u16 = w!("snap_app_main");
+// bản dev có tên riêng để chạy song song với bản đang dùng
+const CLASS: *const u16 = if cfg!(debug_assertions) { w!("snap_app_main_dev") } else { w!("snap_app_main") };
 const WM_TRAY: u32 = WM_APP;
 /// Bản mở lần hai gửi tin này cho bản đang chạy.
 const WM_CAPTURE: u32 = WM_APP + 1;
 const KEY_REGION: i32 = 1;
 const KEY_FULL: i32 = 2;
+const KEY_FRAME: i32 = 3;
 const RETRY_TIMER: usize = 1;
 
 const MENU_REGION: usize = 1;
 const MENU_FULL: usize = 2;
-const MENU_OPTIONS: usize = 3;
-const MENU_EXIT: usize = 4;
+const MENU_FRAME: usize = 3;
+const MENU_OPTIONS: usize = 4;
+const MENU_EXIT: usize = 5;
 
 thread_local! {
     static MAIN: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -40,6 +45,11 @@ thread_local! {
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
+}
+
+/// Chuỗi trong ô đệm, tới số 0 đầu tiên.
+pub fn from_wide(buf: &[u16]) -> String {
+    String::from_utf16_lossy(buf.split(|c| *c == 0).next().unwrap())
 }
 
 fn main() {
@@ -52,6 +62,7 @@ fn main() {
         }
         config::load();
         overlay::register();
+        frame::register();
         let module = GetModuleHandleW(null());
         let class = WNDCLASSW { lpfnWndProc: Some(wnd_proc), hInstance: module, lpszClassName: CLASS, ..std::mem::zeroed() };
         RegisterClassW(&class);
@@ -60,10 +71,8 @@ fn main() {
         MAIN.set(hwnd);
         TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
         tray(NIM_ADD, None);
-        if !register_hotkeys() {
-            alert("Phím tắt đang bị app khác giữ. Tắt app đó (phím sẽ tự chạy) hoặc đổi phím trong Tùy chọn.");
-            SetTimer(hwnd, RETRY_TIMER, 5000, None);
-        }
+        frame::sync();
+        refresh_hotkeys();
 
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -115,11 +124,24 @@ pub fn notify(s: &str) {
     }
 }
 
-/// Đăng ký lại cả hai phím. Trả false nếu có phím bị app khác giữ.
+/// Đăng ký lại phím tắt; phím nào đang bị giữ thì báo và thử lại mỗi 5 giây.
+pub fn refresh_hotkeys() {
+    unsafe { KillTimer(MAIN.get(), RETRY_TIMER) };
+    if !register_hotkeys() {
+        alert("Có phím tắt bị trùng hoặc đang bị app khác giữ. Tắt app đó (phím sẽ tự chạy) hoặc đổi phím trong Tùy chọn.");
+        unsafe { SetTimer(MAIN.get(), RETRY_TIMER, 5000, None) };
+    }
+}
+
+/// Trả false nếu có phím không đăng ký được. Phím chụp khung chỉ giữ khi khung đang hiện.
 fn register_hotkeys() -> bool {
     let cfg = config::get();
     let mut ok = true;
-    for (id, on, key) in [(KEY_REGION, cfg.region_on, cfg.region_key), (KEY_FULL, cfg.full_on, cfg.full_key)] {
+    for (id, on, key) in [
+        (KEY_REGION, cfg.region_on, cfg.region_key),
+        (KEY_FULL, cfg.full_on, cfg.full_key),
+        (KEY_FRAME, cfg.frame_on & cfg.frame_key_on, cfg.frame_key),
+    ] {
         let (mods, vk) = config::hotkey_parts(key);
         unsafe {
             UnregisterHotKey(MAIN.get(), id);
@@ -136,31 +158,34 @@ fn save_full() {
         return;
     }
     let _gdip = draw::Gdiplus::start();
-    let saved = bitmap::grab_screen(config::get().cursor != 0).and_then(|(mut img, ..)| output::save_quick(&mut img));
+    let name = output::time_name();
+    let shot = bitmap::grab(ui::virtual_screen(), config::get().cursor != 0);
+    let saved = shot.and_then(|mut img| output::save_quick(&mut img, &name));
     match saved {
         Some(path) => notify(&format!("Đã lưu {}", path.display())),
-        None => alert("Không lưu được ảnh vào Pictures\\Screenshots."),
+        None => alert("Không lưu được ảnh, xem lại nơi lưu trong Tùy chọn."),
     }
 }
 
 unsafe fn show_options(hwnd: HWND) {
     // nhả phím tắt để gõ lại được chính phím đó trong ô chọn phím
     KillTimer(hwnd, RETRY_TIMER);
-    UnregisterHotKey(hwnd, KEY_REGION);
-    UnregisterHotKey(hwnd, KEY_FULL);
+    for id in [KEY_REGION, KEY_FULL, KEY_FRAME] {
+        UnregisterHotKey(hwnd, id);
+    }
     OPTIONS_OPEN.set(true);
     options::show();
     OPTIONS_OPEN.set(false);
-    if !register_hotkeys() {
-        alert("Phím tắt vừa chọn đang bị app khác giữ hoặc bị trùng nhau.");
-        SetTimer(hwnd, RETRY_TIMER, 5000, None);
-    }
+    frame::sync();
+    refresh_hotkeys();
 }
 
 unsafe fn show_menu(hwnd: HWND) {
     let menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, MENU_REGION, w!("Chụp vùng"));
     AppendMenuW(menu, MF_STRING, MENU_FULL, w!("Lưu ảnh toàn màn hình"));
+    let check = if config::get().frame_on != 0 { MF_CHECKED } else { MF_UNCHECKED };
+    AppendMenuW(menu, MF_STRING | check, MENU_FRAME, w!("Khung nổi"));
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
     AppendMenuW(menu, MF_STRING, MENU_OPTIONS, w!("Tùy chọn..."));
     AppendMenuW(menu, MF_STRING, MENU_EXIT, w!("Thoát"));
@@ -173,6 +198,11 @@ unsafe fn show_menu(hwnd: HWND) {
     match picked as usize {
         MENU_REGION => overlay::open(),
         MENU_FULL => save_full(),
+        MENU_FRAME => {
+            config::update(|c| c.frame_on ^= 1);
+            frame::sync();
+            refresh_hotkeys();
+        }
         MENU_OPTIONS => show_options(hwnd),
         MENU_EXIT => {
             DestroyWindow(hwnd);
@@ -184,7 +214,9 @@ unsafe fn show_menu(hwnd: HWND) {
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_HOTKEY if wp as i32 == KEY_REGION => overlay::open(),
-        WM_HOTKEY => save_full(),
+        WM_HOTKEY if wp as i32 == KEY_FULL => save_full(),
+        WM_HOTKEY if overlay::is_open() => {}
+        WM_HOTKEY => frame::capture_to_file(),
         WM_CAPTURE => overlay::open(),
         WM_TRAY if OPTIONS_OPEN.get() || overlay::is_open() => {}
         WM_TRAY => match lp as u32 {

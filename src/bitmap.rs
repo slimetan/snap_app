@@ -4,6 +4,8 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use crate::geom::Rect;
+
 pub struct Bitmap {
     pub dc: HDC,
     handle: HBITMAP,
@@ -59,22 +61,20 @@ impl Drop for Bitmap {
     }
 }
 
-/// Chụp tất cả màn hình. Trả ảnh và toạ độ góc trên trái (âm khi có màn hình phụ bên trái / bên trên).
-pub fn grab_screen(with_cursor: bool) -> Option<(Bitmap, i32, i32)> {
+/// Chụp một vùng, toạ độ màn hình (âm khi có màn hình phụ bên trái / bên trên).
+pub fn grab(area: Rect, with_cursor: bool) -> Option<Bitmap> {
     unsafe {
-        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        let shot = Bitmap::new(GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN))?;
+        let shot = Bitmap::new(area.w(), area.h())?;
         let screen = GetDC(null_mut());
-        let ok = BitBlt(shot.dc, 0, 0, shot.w, shot.h, screen, x, y, SRCCOPY | CAPTUREBLT);
+        let ok = BitBlt(shot.dc, 0, 0, shot.w, shot.h, screen, area.l, area.t, SRCCOPY | CAPTUREBLT);
         ReleaseDC(null_mut(), screen);
         if ok == 0 {
             return None;
         }
         if with_cursor {
-            draw_cursor(&shot, x, y);
+            draw_cursor(&shot, area.l, area.t);
         }
-        Some((shot, x, y))
+        Some(shot)
     }
 }
 

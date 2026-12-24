@@ -55,6 +55,11 @@ impl Rect {
         let ((l, r), (t, b)) = (axis(hx, self.l, self.r, p.0), axis(hy, self.t, self.b, p.1));
         Self { l, t, r, b }
     }
+    /// Như `resized` nhưng không lật và không nhỏ hơn `min`.
+    pub fn resized_min(&self, hx: i32, hy: i32, p: (i32, i32), min: (i32, i32)) -> Self {
+        let keep = |h: i32, lo: i32, hi: i32, v: i32, min: i32| if h < 0 { v.min(hi - min) } else { v.max(lo + min - 1) };
+        self.resized(hx, hy, (keep(hx, self.l, self.r, p.0, min.0), keep(hy, self.t, self.b, p.1, min.1)))
+    }
     /// 8 ô vuông để kéo giãn, kèm hướng (hx, hy).
     pub fn handles(&self, size: i32) -> impl Iterator<Item = (i32, i32, Self)> + use<> {
         let s = *self;
@@ -90,6 +95,17 @@ pub fn place_bars(sel: Rect, mon: Rect, btn: i32, gap: i32, ns: i32, nb: i32) ->
     (side, bar)
 }
 
+/// Đặt thanh chỉnh chữ cỡ `w` x `h`: ưu tiên ngay dưới thanh ngang, không đè lên hai thanh kia.
+pub fn place_text_bar(sel: Rect, side: Rect, bar: Rect, mon: Rect, w: i32, h: i32, gap: i32) -> Rect {
+    let xs = [bar.r - w, side.l - gap - w, side.r + gap];
+    let ys = [bar.b + gap, bar.t - gap - h, sel.t - gap - h, side.b + gap, side.t - gap - h];
+    let fit = |x: i32| x.min(mon.r - w).max(mon.l);
+    ys.iter()
+        .flat_map(|&y| xs.map(|x| Rect::new(fit(x), y, w, h)))
+        .find(|r| r.t >= mon.t && r.b <= mon.b && r.intersect(&side).is_empty() && r.intersect(&bar).is_empty())
+        .unwrap_or(Rect::new(fit(xs[0]), mon.t, w, h))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +123,14 @@ mod tests {
         assert_eq!(r.resized(1, 0, (49, 99)), Rect { l: 10, t: 10, r: 50, b: 30 });
         assert_eq!(r.resized(-1, -1, (5, 6)), Rect { l: 5, t: 6, r: 30, b: 30 });
         assert_eq!(r.resized(1, 0, (4, 0)), Rect { l: 4, t: 10, r: 11, b: 30 });
+    }
+
+    #[test]
+    fn resize_with_minimum_stops_instead_of_flipping() {
+        let r = Rect::new(10, 10, 200, 100);
+        assert_eq!(r.resized_min(-1, 0, (999, 0), (50, 40)), Rect { l: 160, t: 10, r: 210, b: 110 });
+        assert_eq!(r.resized_min(1, 1, (0, 0), (50, 40)), Rect::new(10, 10, 50, 40));
+        assert_eq!(r.resized_min(0, -1, (0, 5), (50, 40)), Rect { l: 10, t: 5, r: 210, b: 110 });
     }
 
     #[test]
@@ -133,6 +157,9 @@ mod tests {
                             assert_eq!(x.intersect(&mon), x, "{l},{t},{r},{b}");
                         }
                         assert!(side.intersect(&bar).is_empty(), "{l},{t},{r},{b}: {side:?} {bar:?}");
+                        let text = place_text_bar(Rect { l, t, r, b }, side, bar, mon, 28 * 12, 28, 6);
+                        assert_eq!(text.intersect(&mon), text, "{l},{t},{r},{b}");
+                        assert!(text.intersect(&side).is_empty() && text.intersect(&bar).is_empty(), "{l},{t},{r},{b}: {text:?}");
                     }
                 }
             }

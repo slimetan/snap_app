@@ -5,18 +5,22 @@
 1 ICON "app.ico"
 1 RT_MANIFEST "app.manifest"
 
-10 DIALOGEX 0, 0, 280, 120
+10 DIALOGEX 0, 0, 280, 126
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Thông thường"
 FONT 9, "Segoe UI"
 BEGIN
-    AUTOCHECKBOX "Hiện các &thông báo lưu và sao chép", 101, 10, 12, 255, 12
+    AUTOCHECKBOX "Hiện các thông &báo lưu và sao chép", 101, 10, 12, 255, 12
     AUTOCHECKBOX "&Giữ vị trí vùng đã chọn", 102, 10, 30, 255, 12
-    AUTOCHECKBOX "&Bao gồm con trỏ chuột vào ảnh chụp màn hình", 103, 10, 48, 255, 12
-    AUTOCHECKBOX "&Chạy cùng Windows", 104, 10, 66, 255, 12
+    AUTOCHECKBOX "Bao gồm &con trỏ chuột vào ảnh chụp màn hình", 103, 10, 48, 255, 12
+    AUTOCHECKBOX "&Tự mở khi Windows khởi động", 104, 10, 66, 255, 12
+    AUTOCHECKBOX "Hiện &khung nổi trên màn hình", 105, 10, 84, 255, 12
+    LTEXT "&Nơi lưu ảnh", -1, 10, 105, 45, 10
+    EDITTEXT 106, 56, 103, 160, 13, ES_AUTOHSCROLL | ES_READONLY
+    PUSHBUTTON "Chọn...", 107, 220, 102, 45, 15
 END
 
-11 DIALOGEX 0, 0, 280, 120
+11 DIALOGEX 0, 0, 280, 126
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Phím tắt"
 FONT 9, "Segoe UI"
@@ -25,9 +29,12 @@ BEGIN
     CONTROL "", 202, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 12, 105, 14
     AUTOCHECKBOX "&Lưu ảnh (toàn màn hình)", 203, 10, 33, 140, 12
     CONTROL "", 204, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 32, 105, 14
+    AUTOCHECKBOX "Chụp và lưu &khung nổi", 205, 10, 53, 140, 12
+    CONTROL "", 206, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 52, 105, 14
+    LTEXT "Phím này chỉ dùng khi khung nổi đang hiện.", -1, 22, 68, 240, 10
 END
 
-12 DIALOGEX 0, 0, 280, 120
+12 DIALOGEX 0, 0, 280, 126
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Định dạng"
 FONT 9, "Segoe UI"

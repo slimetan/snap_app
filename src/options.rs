@@ -2,23 +2,31 @@
 
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Ole::{OleInitialize, OleUninitialize};
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::w;
 
-use crate::{alert, config, wide};
+use crate::{alert, config, from_wide, output, wide};
 
 const NOTIFY: i32 = 101;
 const KEEP_REGION: i32 = 102;
 const CURSOR: i32 = 103;
 const AUTOSTART: i32 = 104;
+const FRAME: i32 = 105;
+const SAVE_DIR: i32 = 106;
+const SAVE_PICK: i32 = 107;
 const REGION_ON: i32 = 201;
 const REGION_KEY: i32 = 202;
 const FULL_ON: i32 = 203;
 const FULL_KEY: i32 = 204;
+const FRAME_KEY_ON: i32 = 205;
+const FRAME_KEY: i32 = 206;
 const FORMAT: i32 = 301;
 const QUALITY: i32 = 302;
 const QUALITY_TEXT: i32 = 303;
@@ -52,10 +60,10 @@ pub fn show() {
 }
 
 /// Dùng chung cho cả 3 tab: ô nào không có ở tab này thì bỏ qua.
-unsafe extern "system" fn page_proc(page: HWND, msg: u32, _: WPARAM, lp: LPARAM) -> isize {
+unsafe extern "system" fn page_proc(page: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> isize {
     let item = |id| GetDlgItem(page, id);
     let sync = || {
-        for (check, key) in [(REGION_ON, REGION_KEY), (FULL_ON, FULL_KEY)] {
+        for (check, key) in [(REGION_ON, REGION_KEY), (FULL_ON, FULL_KEY), (FRAME_KEY_ON, FRAME_KEY)] {
             EnableWindow(item(key), IsDlgButtonChecked(page, check) as i32);
         }
         SetDlgItemInt(page, QUALITY_TEXT, SendMessageW(item(QUALITY), TBM_GETPOS, 0, 0) as u32, 0);
@@ -70,10 +78,12 @@ unsafe extern "system" fn page_proc(page: HWND, msg: u32, _: WPARAM, lp: LPARAM)
                 (AUTOSTART, autostart() as i32),
                 (REGION_ON, cfg.region_on),
                 (FULL_ON, cfg.full_on),
+                (FRAME, cfg.frame_on),
+                (FRAME_KEY_ON, cfg.frame_key_on),
             ] {
                 CheckDlgButton(page, id, on as u32);
             }
-            for (id, key) in [(REGION_KEY, cfg.region_key), (FULL_KEY, cfg.full_key)] {
+            for (id, key) in [(REGION_KEY, cfg.region_key), (FULL_KEY, cfg.full_key), (FRAME_KEY, cfg.frame_key)] {
                 SendMessageW(item(id), HKM_SETHOTKEY, key as usize, 0);
             }
             for name in [w!("PNG"), w!("JPEG")] {
@@ -82,8 +92,15 @@ unsafe extern "system" fn page_proc(page: HWND, msg: u32, _: WPARAM, lp: LPARAM)
             SendMessageW(item(FORMAT), CB_SETCURSEL, cfg.jpeg as usize, 0);
             SendMessageW(item(QUALITY), TBM_SETRANGE, 1, 100 << 16);
             SendMessageW(item(QUALITY), TBM_SETPOS, 1, cfg.quality as isize);
+            show_save_dir(page, &cfg.save_base);
             sync();
             1
+        }
+        WM_COMMAND if wp as i32 == SAVE_PICK => {
+            if let Some(dir) = pick_folder(page) {
+                show_save_dir(page, &dir);
+            }
+            0
         }
         WM_COMMAND | WM_HSCROLL => {
             sync();
@@ -106,6 +123,12 @@ unsafe fn apply(page: HWND) {
         cfg.notify = checked(NOTIFY);
         cfg.keep_region = checked(KEEP_REGION);
         cfg.cursor = checked(CURSOR);
+        cfg.frame_on = checked(FRAME);
+        let dir = save_dir_text(page);
+        // chưa đổi thì giữ nguyên, để mặc định vẫn đi theo thư mục Pictures
+        if dir != output::save_dir(&cfg.save_base).to_string_lossy() {
+            cfg.save_base = dir;
+        }
         let on = checked(AUTOSTART) != 0;
         if on != autostart() && !set_autostart(on) {
             alert("Không đổi được mục chạy cùng Windows.");
@@ -115,6 +138,8 @@ unsafe fn apply(page: HWND) {
         cfg.full_on = checked(FULL_ON);
         cfg.region_key = send(REGION_KEY, HKM_GETHOTKEY);
         cfg.full_key = send(FULL_KEY, HKM_GETHOTKEY);
+        cfg.frame_key_on = checked(FRAME_KEY_ON);
+        cfg.frame_key = send(FRAME_KEY, HKM_GETHOTKEY);
     } else {
         cfg.jpeg = send(FORMAT, CB_GETCURSEL).max(0);
         cfg.quality = send(QUALITY, TBM_GETPOS);
@@ -122,6 +147,44 @@ unsafe fn apply(page: HWND) {
     if cfg != config::get() && !config::save(cfg) {
         alert("Không ghi được snap.ini cạnh file exe, cấu hình chỉ dùng cho lần chạy này.");
     }
+}
+
+/// Ô nơi lưu hiện đúng thư mục ảnh sẽ nằm, gồm cả `Snap App`.
+unsafe fn show_save_dir(page: HWND, base: &str) {
+    SetDlgItemTextW(page, SAVE_DIR, wide(&output::save_dir(base).to_string_lossy()).as_ptr());
+}
+
+unsafe fn save_dir_text(page: HWND) -> String {
+    let mut buf = [0u16; 1024];
+    GetDlgItemTextW(page, SAVE_DIR, buf.as_mut_ptr(), buf.len() as i32);
+    from_wide(&buf)
+}
+
+unsafe fn pick_folder(page: HWND) -> Option<String> {
+    let current = wide(&save_dir_text(page));
+    let info = BROWSEINFOW {
+        hwndOwner: GetParent(page),
+        lpszTitle: w!("Chọn nơi lưu ảnh. App tự tạo thư mục «Snap App» trong đó."),
+        ulFlags: BIF_NEWDIALOGSTYLE | BIF_RETURNONLYFSDIRS,
+        lpfn: Some(start_at),
+        lParam: current.as_ptr() as isize,
+        ..std::mem::zeroed()
+    };
+    OleInitialize(null());
+    let picked = SHBrowseForFolderW(&info);
+    let mut buf = [0u16; MAX_PATH as usize];
+    let ok = !picked.is_null() && SHGetPathFromIDListW(picked, buf.as_mut_ptr()) != 0;
+    CoTaskMemFree(picked.cast());
+    OleUninitialize();
+    ok.then(|| from_wide(&buf))
+}
+
+/// Mở hộp thoại sẵn ở thư mục hiện tại (`data`).
+unsafe extern "system" fn start_at(dialog: HWND, msg: u32, _: LPARAM, data: LPARAM) -> i32 {
+    if msg == BFFM_INITIALIZED {
+        SendMessageW(dialog, BFFM_SETSELECTIONW, 1, data);
+    }
+    0
 }
 
 fn autostart() -> bool {

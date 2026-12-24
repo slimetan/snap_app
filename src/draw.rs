@@ -1,11 +1,13 @@
-//! Các hình vẽ lên ảnh, vẽ bằng GDI+ cho nét mượt.
+//! Các hình vẽ lên ảnh: nét bằng GDI+ cho mượt, chữ bằng GDI để dùng được mọi font đã cài.
 
-use std::ptr::{null, null_mut};
-use windows_sys::Win32::Graphics::Gdi::HDC;
+use std::ptr::null_mut;
+use windows_sys::Win32::Foundation::{RECT, SIZE};
+use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Graphics::GdiPlus::*;
-use windows_sys::w;
+use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 
 use crate::geom::Rect;
+use crate::ui::{swap_rb, with_font};
 
 /// GDI+ chỉ được nạp trong lúc giá trị này còn sống.
 pub struct Gdiplus(usize);
@@ -35,6 +37,27 @@ pub enum Kind {
     Text,
 }
 
+/// Kiểu chữ của công cụ Chữ.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Font {
+    pub face: String,
+    pub pt: i32,
+    pub style: i32,
+}
+
+impl Font {
+    pub const BOLD: i32 = 1;
+    pub const ITALIC: i32 = 2;
+    pub const UNDERLINE: i32 = 4;
+    pub const STRIKE: i32 = 8;
+    pub const MIN_PT: i32 = 6;
+    pub const MAX_PT: i32 = 200;
+
+    pub fn px(&self) -> i32 {
+        self.pt * unsafe { GetDpiForSystem() } as i32 / 72
+    }
+}
+
 pub struct Shape {
     pub kind: Kind,
     /// 0xRRGGBB
@@ -43,12 +66,13 @@ pub struct Shape {
     /// Bút / bút dạ: cả nét. Chữ: 1 điểm góc trên trái. Còn lại: điểm đầu và điểm cuối.
     pub pts: Vec<(i32, i32)>,
     pub text: Vec<u16>,
+    pub font: Font,
 }
 
 impl Shape {
     pub fn new(kind: Kind, color: u32, width: i32, at: (i32, i32)) -> Self {
         let pts = if matches!(kind, Kind::Line | Kind::Arrow | Kind::Box) { vec![at, at] } else { vec![at] };
-        Self { kind, color, width, pts, text: Vec::new() }
+        Self { kind, color, width, pts, text: Vec::new(), font: Font::default() }
     }
 
     pub fn drag_to(&mut self, p: (i32, i32)) {
@@ -62,28 +86,63 @@ impl Shape {
             Kind::Text => self.pts[0] = p,
         }
     }
-
-    pub fn font_px(&self) -> f32 {
-        (10 + self.width * 3) as f32
-    }
 }
 
 /// Vẽ các hình lên `dc`, chỉ trong `clip`; điểm `origin` của màn hình nằm ở (0, 0) của `dc`.
 pub fn draw_shapes<'a>(dc: HDC, shapes: impl IntoIterator<Item = &'a Shape>, clip: Rect, origin: (i32, i32)) {
-    unsafe {
-        let mut g = null_mut();
-        if GdipCreateFromHDC(dc, &mut g) != Ok {
-            return;
-        }
-        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-        GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
-        GdipTranslateWorldTransform(g, -origin.0 as f32, -origin.1 as f32, MatrixOrderPrepend);
-        GdipSetClipRectI(g, clip.l, clip.t, clip.w(), clip.h(), CombineModeReplace);
-        for s in shapes {
-            draw_one(g, s);
-        }
-        GdipDeleteGraphics(g);
+    if clip.is_empty() {
+        return;
     }
+    for s in shapes {
+        if s.kind == Kind::Text {
+            unsafe { draw_text(dc, s, clip, origin) };
+            continue;
+        }
+        unsafe {
+            // GDI+ gom lệnh vẽ, nên đóng nó sau từng hình để không lẫn thứ tự với chữ của GDI
+            let mut g = null_mut();
+            if GdipCreateFromHDC(dc, &mut g) != Ok {
+                return;
+            }
+            GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+            GdipTranslateWorldTransform(g, -origin.0 as f32, -origin.1 as f32, MatrixOrderPrepend);
+            GdipSetClipRectI(g, clip.l, clip.t, clip.w(), clip.h(), CombineModeReplace);
+            draw_one(g, s);
+            GdipDeleteGraphics(g);
+        }
+    }
+}
+
+unsafe fn draw_text(dc: HDC, s: &Shape, clip: Rect, origin: (i32, i32)) {
+    // con trỏ của chuỗi rỗng không trỏ vào đâu, GDI vẫn đọc nó và sập
+    if s.text.is_empty() {
+        return;
+    }
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, clip.l - origin.0, clip.t - origin.1, clip.r - origin.0, clip.b - origin.1);
+    SetBkMode(dc, TRANSPARENT as i32);
+    SetTextColor(dc, swap_rb(s.color));
+    let mut at = RECT { left: s.pts[0].0 - origin.0, top: s.pts[0].1 - origin.1, right: 0, bottom: 0 };
+    with_font(dc, &s.font.face, s.font.px(), s.font.style, || {
+        DrawTextW(dc, s.text.as_ptr(), s.text.len() as i32, &mut at, DT_NOCLIP | DT_NOPREFIX)
+    });
+    RestoreDC(dc, saved);
+}
+
+/// Chỗ đặt dấu nháy ở cuối ô chữ.
+pub fn caret(dc: HDC, s: &Shape) -> Rect {
+    let line = s.text.rsplit(|c| *c == 10).next().unwrap();
+    let rows = s.text.iter().filter(|c| **c == 10).count() as i32;
+    let mut size = SIZE { cx: 0, cy: 0 };
+    let mut metrics = unsafe { std::mem::zeroed::<TEXTMETRICW>() };
+    with_font(dc, &s.font.face, s.font.px(), s.font.style, || unsafe {
+        if !line.is_empty() {
+            GetTextExtentPoint32W(dc, line.as_ptr(), line.len() as i32, &mut size);
+        }
+        GetTextMetricsW(dc, &mut metrics);
+    });
+    let h = metrics.tmHeight;
+    Rect::new(s.pts[0].0 + size.cx + 1, s.pts[0].1 + rows * h, (h / 14).max(1), h)
 }
 
 unsafe fn draw_one(g: *mut GpGraphics, s: &Shape) {
@@ -129,17 +188,44 @@ unsafe fn draw_one(g: *mut GpGraphics, s: &Shape) {
             ];
             GdipFillPolygon(g, brush.cast(), tip.as_ptr(), 3, FillModeAlternate);
         }
-        Kind::Arrow => {}
-        Kind::Text => {
-            let (mut family, mut font) = (null_mut(), null_mut());
-            GdipCreateFontFamilyFromName(w!("Segoe UI"), null_mut(), &mut family);
-            GdipCreateFont(family, s.font_px(), FontStyleRegular, UnitWorld, &mut font);
-            let at = RectF { X: p.0 as f32, Y: p.1 as f32, Width: 0., Height: 0. };
-            GdipDrawString(g, s.text.as_ptr(), s.text.len() as i32, font, &at, null(), brush.cast());
-            GdipDeleteFont(font);
-            GdipDeleteFontFamily(family);
-        }
+        Kind::Arrow | Kind::Text => {}
     }
     GdipDeletePen(pen);
     GdipDeleteBrush(brush.cast());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bitmap::Bitmap;
+
+    fn text_shape(s: &str, style: i32) -> Shape {
+        let mut shape = Shape::new(Kind::Text, 0xFF0000, 3, (10, 10));
+        shape.font = Font { face: "Segoe UI".into(), pt: 14, style };
+        shape.text = s.encode_utf16().collect();
+        shape
+    }
+
+    #[test]
+    fn caret_follows_the_text_and_empty_text_is_fine() {
+        let img = Bitmap::new(300, 200).unwrap();
+        let (empty, one, two) = (text_shape("", 0), text_shape("Chữ", 0), text_shape("Chữ\nb", 0));
+        draw_shapes(img.dc, [&empty], Rect::new(0, 0, 300, 200), (0, 0));
+        let at = [&empty, &one, &two].map(|s| caret(img.dc, s));
+        assert_eq!((at[0].l, at[0].t), (11, 10));
+        assert!(at[1].l > at[0].l && at[1].t == 10);
+        assert!(at[2].l < at[1].l && at[2].t == 10 + at[0].h());
+    }
+
+    #[test]
+    fn every_style_changes_the_pixels() {
+        let mut seen = Vec::new();
+        for style in [0, Font::BOLD, Font::ITALIC, Font::UNDERLINE, Font::STRIKE] {
+            let mut img = Bitmap::new(300, 60).unwrap();
+            draw_shapes(img.dc, [&text_shape("Chữ mẫu", style)], Rect::new(0, 0, 300, 60), (0, 0));
+            let pixels = img.pixels().to_vec();
+            assert!(!seen.contains(&pixels), "kiểu {style}");
+            seen.push(pixels);
+        }
+    }
 }

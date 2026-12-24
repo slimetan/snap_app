@@ -16,7 +16,7 @@ use windows_sys::core::GUID;
 use windows_sys::w;
 
 use crate::bitmap::Bitmap;
-use crate::{config, wide};
+use crate::{config, from_wide, wide};
 
 /// PixelFormat32bppRGB của GDI+ (macro trong header nên windows-sys không có).
 const RGB32: i32 = 0x22009;
@@ -101,7 +101,8 @@ pub fn encode(path: &Path, img: &mut Bitmap, quality: i32) -> bool {
     }
 }
 
-fn file_name() -> String {
+/// Tên file (chưa có đuôi) theo thời điểm gọi, tới phần nghìn giây để không trùng. Gọi ngay lúc chụp.
+pub fn time_name() -> String {
     let mut t = unsafe { std::mem::zeroed() };
     unsafe { GetLocalTime(&mut t) };
     format!(
@@ -110,29 +111,39 @@ fn file_name() -> String {
     )
 }
 
-/// Lưu thẳng vào `Pictures\Screenshots`, trả đường dẫn đã lưu.
-pub fn save_quick(img: &mut Bitmap) -> Option<PathBuf> {
+/// Nơi lưu ảnh: `Snap App` trong thư mục đã chọn, chưa chọn thì trong Pictures.
+pub fn save_dir(base: &str) -> PathBuf {
     let mut buf = [0u16; MAX_PATH as usize];
-    if unsafe { SHGetFolderPathW(null_mut(), CSIDL_MYPICTURES as i32, null_mut(), 0, buf.as_mut_ptr()) } != 0 {
-        return None;
+    if base.is_empty() {
+        unsafe { SHGetFolderPathW(null_mut(), CSIDL_MYPICTURES as i32, null_mut(), 0, buf.as_mut_ptr()) };
     }
-    let dir = PathBuf::from(from_wide(&buf)).join("Screenshots");
-    std::fs::create_dir_all(&dir).ok()?;
-    let ext = if config::get().jpeg != 0 { "jpg" } else { "png" };
-    let path = dir.join(format!("{}.{ext}", file_name()));
-    encode(&path, img, config::get().quality).then_some(path)
+    config::snap_folder(Path::new(&if base.is_empty() { from_wide(&buf) } else { base.into() }))
 }
 
-/// Hỏi chỗ lưu. `None` khi người dùng bấm Cancel.
-pub fn ask_path(owner: HWND) -> Option<PathBuf> {
+/// Lưu thẳng vào nơi lưu, trả đường dẫn đã lưu.
+pub fn save_quick(img: &mut Bitmap, name: &str) -> Option<PathBuf> {
+    let cfg = config::get();
+    let dir = save_dir(&cfg.save_base);
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{name}.{}", if cfg.jpeg != 0 { "jpg" } else { "png" }));
+    encode(&path, img, cfg.quality).then_some(path)
+}
+
+/// Hỏi chỗ lưu, mở sẵn ở nơi lưu. `None` khi người dùng bấm Cancel.
+pub fn ask_path(owner: HWND, name: &str) -> Option<PathBuf> {
+    let cfg = config::get();
+    let dir = save_dir(&cfg.save_base);
     let mut buf = [0u16; 1024];
-    let name = wide(&file_name()); // không kèm đuôi: hộp thoại tự gắn theo loại file đang chọn
-    buf[..name.len()].copy_from_slice(&name);
+    // ổ đã rút thì chỉ gợi ý tên, hộp thoại tự mở ở chỗ dùng lần trước
+    let start = if std::fs::create_dir_all(&dir).is_ok() { dir.join(name) } else { name.into() };
+    // không kèm đuôi: hộp thoại tự gắn theo loại file đang chọn
+    let start = wide(&start.to_string_lossy());
+    buf.get_mut(..start.len())?.copy_from_slice(&start);
     let mut ofn = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner,
         lpstrFilter: w!("PNG\0*.png\0JPEG\0*.jpg;*.jpeg\0"),
-        nFilterIndex: if config::get().jpeg != 0 { 2 } else { 1 },
+        nFilterIndex: if cfg.jpeg != 0 { 2 } else { 1 },
         lpstrFile: buf.as_mut_ptr(),
         nMaxFile: buf.len() as u32,
         lpstrDefExt: w!("png"),
@@ -140,10 +151,6 @@ pub fn ask_path(owner: HWND) -> Option<PathBuf> {
         ..Default::default()
     };
     (unsafe { GetSaveFileNameW(&mut ofn) } != 0).then(|| PathBuf::from(from_wide(&buf)))
-}
-
-fn from_wide(buf: &[u16]) -> String {
-    String::from_utf16_lossy(buf.split(|c| *c == 0).next().unwrap())
 }
 
 /// Hỏi máy in rồi in. `None` khi người dùng bấm Cancel.
