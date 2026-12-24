@@ -130,30 +130,6 @@ pub fn save_quick(img: &mut Bitmap, name: &str) -> Option<PathBuf> {
     encode(&path, img, cfg.quality).then_some(path)
 }
 
-/// Hỏi chỗ lưu, mở sẵn ở nơi lưu. `None` khi người dùng bấm Cancel.
-pub fn ask_path(owner: HWND, name: &str) -> Option<PathBuf> {
-    let cfg = config::get();
-    let dir = save_dir(&cfg.save_base);
-    let mut buf = [0u16; 1024];
-    // ổ đã rút thì chỉ gợi ý tên, hộp thoại tự mở ở chỗ dùng lần trước
-    let start = if std::fs::create_dir_all(&dir).is_ok() { dir.join(name) } else { name.into() };
-    // không kèm đuôi: hộp thoại tự gắn theo loại file đang chọn
-    let start = wide(&start.to_string_lossy());
-    buf.get_mut(..start.len())?.copy_from_slice(&start);
-    let mut ofn = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: owner,
-        lpstrFilter: w!("PNG\0*.png\0JPEG\0*.jpg;*.jpeg\0"),
-        nFilterIndex: if cfg.jpeg != 0 { 2 } else { 1 },
-        lpstrFile: buf.as_mut_ptr(),
-        nMaxFile: buf.len() as u32,
-        lpstrDefExt: w!("png"),
-        Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY,
-        ..Default::default()
-    };
-    (unsafe { GetSaveFileNameW(&mut ofn) } != 0).then(|| PathBuf::from(from_wide(&buf)))
-}
-
 /// Hỏi máy in rồi in. `None` khi người dùng bấm Cancel.
 pub fn print(owner: HWND, img: &mut Bitmap) -> Option<bool> {
     unsafe {

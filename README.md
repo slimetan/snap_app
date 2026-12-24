@@ -10,7 +10,7 @@ App chụp màn hình cho Windows kiểu Lightshot, viết bằng Rust: nằm �
 - Trong lúc chụp: kéo để chọn, kéo trong vùng để dời, kéo ô vuông để giãn. Lăn chuột đổi độ dày nét / cỡ chữ.
 - Công cụ Chữ có thanh riêng: font, cỡ, đậm, gạch chân, nghiêng, gạch ngang. Đổi lúc đang gõ thì áp vào ô đang gõ; app nhớ kiểu chữ cho lần sau.
 - **Khung nổi**: bật ở menu khay hoặc Tùy chọn. Khung nằm trên mọi cửa sổ, bên trong bấm xuyên qua được, không lọt vào ảnh chụp. Kéo thanh tiêu đề để dời, kéo viền để giãn; `` Ctrl+Shift+` `` hoặc nút máy ảnh để chụp và lưu vùng đó. Nút mũi tên có sẵn các cỡ 16:9 và 4:3, ngang và dọc; cỡ to hơn màn hình thì mờ. Vẫn chụp vùng bình thường khi khung đang hiện.
-- **Nơi lưu**: chọn thư mục trong Tùy chọn (mặc định Pictures), ảnh nằm thẳng trong đó. Tên file theo lúc chụp: `Screenshot_20261224_231659_126.png`.
+- **Nơi lưu**: chọn thư mục trong Tùy chọn (mặc định Pictures), mọi kiểu lưu đều ghi thẳng vào đó, không hỏi. PNG hay JPEG cũng chọn trong Tùy chọn. Tên file theo lúc chụp: `Screenshot_20261224_231659_126.png`.
 
 | Phím | Việc |
 |---|---|

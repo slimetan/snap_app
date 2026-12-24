@@ -15,7 +15,7 @@ use crate::bitmap::{Bitmap, grab};
 use crate::draw::{Font, Gdiplus, Kind, Shape, caret, draw_shapes};
 use crate::geom::{Rect, place_bars, place_text_bar};
 use crate::ui::*;
-use crate::{alert, config, from_wide, notify, output, tr, wide};
+use crate::{SAVE_FAILED, alert, config, from_wide, notify, output, tr, wide};
 
 const CLASS: *const u16 = w!("snap_app_overlay");
 
@@ -99,7 +99,7 @@ struct Overlay {
     color: u32,
     width: i32,
     font: Font,
-    /// Tên file gợi ý, theo lúc chụp.
+    /// Tên file theo lúc chụp.
     name: String,
     shapes: Vec<Shape>,
     typing: bool,
@@ -570,12 +570,9 @@ unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
                 Button::Copy => output::copy(hwnd, &mut img)
                     .then(|| tr(["Đã sao chép ảnh.", "Image copied."]).to_string())
                     .ok_or(["Không ghi được vào clipboard, app khác đang giữ.", "Could not write to the clipboard, another app is using it."]),
-                Button::Save => {
-                    let Some(path) = output::ask_path(hwnd, &(*state).name.clone()) else { return };
-                    output::encode(&path, &mut img, config::get().quality)
-                        .then(|| format!("{} {}", tr(["Đã lưu", "Saved"]), path.display()))
-                        .ok_or(["Không lưu được ảnh vào chỗ đã chọn.", "Could not save the image there."])
-                }
+                Button::Save => output::save_quick(&mut img, &(*state).name)
+                    .map(|path| format!("{} {}", tr(["Đã lưu", "Saved"]), path.display()))
+                    .ok_or(SAVE_FAILED),
                 _ => {
                     let Some(ok) = output::print(hwnd, &mut img) else { return };
                     ok.then(|| tr(["Đã gửi ảnh tới máy in.", "Image sent to the printer."]).to_string()).ok_or(["Không in được.", "Printing failed."])
@@ -651,7 +648,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             IS_OPEN.set(false);
             config::update(|c| c.font = s.font.clone());
             drop(s);
-            // hộp thoại lưu / in kéo theo nhiều DLL của Explorer, trả RAM đó lại cho máy
+            // hộp thoại in / font kéo theo nhiều DLL của Explorer, trả RAM đó lại cho máy
             SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),

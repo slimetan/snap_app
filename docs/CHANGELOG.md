@@ -1,5 +1,9 @@
 # Nhật ký
 
+## Phase 04 (2026-12-25)
+- 1.1.0. Nút Lưu và Ctrl+S ghi thẳng vào nơi lưu, không hiện hộp thoại hỏi chỗ lưu nữa.
+- Số phiên bản đi theo bản phát hành trên GitHub (v1.0 trước đó ghi 0.3.0 trong mã nguồn).
+
 ## Phase 03 (2026-12-24)
 - 0.3.0. Khung nổi có menu cỡ sẵn 16:9 và 4:3, ngang và dọc.
 - Giao diện tiếng Anh, đổi trong Tùy chọn.
