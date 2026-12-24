@@ -1,0 +1,40 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include <commctrl.h>
+
+1 ICON "app.ico"
+1 RT_MANIFEST "app.manifest"
+
+10 DIALOGEX 0, 0, 280, 120
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Thông thường"
+FONT 9, "Segoe UI"
+BEGIN
+    AUTOCHECKBOX "Hiện các &thông báo lưu và sao chép", 101, 10, 12, 255, 12
+    AUTOCHECKBOX "&Giữ vị trí vùng đã chọn", 102, 10, 30, 255, 12
+    AUTOCHECKBOX "&Bao gồm con trỏ chuột vào ảnh chụp màn hình", 103, 10, 48, 255, 12
+    AUTOCHECKBOX "&Chạy cùng Windows", 104, 10, 66, 255, 12
+END
+
+11 DIALOGEX 0, 0, 280, 120
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Phím tắt"
+FONT 9, "Segoe UI"
+BEGIN
+    AUTOCHECKBOX "&Chụp vùng", 201, 10, 13, 140, 12
+    CONTROL "", 202, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 12, 105, 14
+    AUTOCHECKBOX "&Lưu ảnh (toàn màn hình)", 203, 10, 33, 140, 12
+    CONTROL "", 204, HOTKEY_CLASS, WS_BORDER | WS_TABSTOP, 160, 32, 105, 14
+END
+
+12 DIALOGEX 0, 0, 280, 120
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Định dạng"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Định dạng ảnh &mặc định", -1, 10, 14, 140, 10
+    COMBOBOX 301, 160, 12, 105, 60, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+    LTEXT "&Chất lượng ảnh JPEG", -1, 10, 35, 140, 10
+    CONTROL "", 302, TRACKBAR_CLASS, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 156, 32, 85, 16
+    RTEXT "", 303, 243, 35, 20, 10
+END

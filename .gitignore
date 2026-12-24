@@ -1,0 +1,7 @@
+target/
+.scratch/
+.test/
+.gitnexus/
+CLAUDE.md
+AGENTS.md
+snap.ini
