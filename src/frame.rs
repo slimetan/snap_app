@@ -15,7 +15,7 @@ use crate::bitmap::{Bitmap, grab};
 use crate::draw::Gdiplus;
 use crate::geom::Rect;
 use crate::ui::*;
-use crate::{alert, config, notify, output, refresh_hotkeys};
+use crate::{SAVE_FAILED, alert, config, notify, output, refresh_hotkeys, tr, wide};
 
 const CLASS: *const u16 = w!("snap_app_frame");
 const MESSAGE_TIMER: usize = 1;
@@ -23,15 +23,30 @@ const BLUE: COLORREF = 0xEB6325;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Button {
+    Size,
     Save,
     Copy,
     Close,
 }
 
-const BUTTONS: [(Button, &str, &str); 3] = [
-    (Button::Save, "\u{E722}", "Chụp và lưu"),
-    (Button::Copy, "\u{E8C8}", "Chụp và sao chép"),
-    (Button::Close, "\u{E711}", "Tắt khung"),
+/// Cỡ ngang có sẵn trong menu; cỡ dọc là đảo lại.
+const SIZES: [(i32, i32, &str); 9] = [
+    (2560, 1440, "16:9"),
+    (1920, 1080, "16:9"),
+    (1280, 720, "16:9"),
+    (854, 480, "16:9"),
+    (640, 360, "16:9"),
+    (1024, 768, "4:3"),
+    (800, 600, "4:3"),
+    (640, 480, "4:3"),
+    (320, 240, "4:3"),
+];
+
+const BUTTONS: [(Button, &str, [&str; 2]); 4] = [
+    (Button::Size, "\u{E70D}", ["Chọn cỡ khung", "Frame size"]),
+    (Button::Save, "\u{E722}", ["Chụp và lưu", "Capture and save"]),
+    (Button::Copy, "\u{E8C8}", ["Chụp và sao chép", "Capture and copy"]),
+    (Button::Close, "\u{E711}", ["Tắt khung", "Close frame"]),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -87,7 +102,7 @@ impl Parts {
     fn window(&self) -> Rect {
         self.border.union(&self.strip)
     }
-    fn buttons(&self) -> impl Iterator<Item = (Rect, Button, &'static str, &'static str)> + use<> {
+    fn buttons(&self) -> impl Iterator<Item = (Rect, Button, &'static str, [&'static str; 2])> + use<> {
         let (s, n, count) = (self.strip, self.btn, BUTTONS.len() as i32);
         BUTTONS.iter().enumerate().map(move |(i, b)| (Rect::new(s.r - (count - i as i32) * n, s.t, n, n), b.0, b.1, b.2))
     }
@@ -135,7 +150,7 @@ pub fn sync() {
             0, 0, 0, 0, null_mut(), null_mut(), GetModuleHandleW(null()), null(),
         );
         if hwnd.is_null() {
-            return alert("Không mở được khung nổi.");
+            return alert(tr(["Không mở được khung nổi.", "Could not open the floating frame."]));
         }
         // khung không lọt vào ảnh chụp, kể cả khi thanh tiêu đề nằm trong vùng
         SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
@@ -156,29 +171,61 @@ fn capture(button: Button) {
     let name = output::time_name();
     let shot = grab(area, config::get().cursor != 0);
     let message = match (shot, button) {
-        (None, _) => "Không chụp được",
+        (None, _) => ["Không chụp được", "Capture failed"],
         (Some(mut img), Button::Copy) => {
             img.pixels().iter_mut().for_each(|p| *p |= 0xFF00_0000);
-            if output::copy(hwnd, &mut img) { "Đã sao chép" } else { "Clipboard đang bận" }
+            if output::copy(hwnd, &mut img) { ["Đã sao chép", "Copied"] } else { ["Clipboard đang bận", "Clipboard is busy"] }
         }
         (Some(mut img), _) => {
             let _gdip = Gdiplus::start();
             match output::save_quick(&mut img, &name) {
                 Some(path) => {
-                    notify(&format!("Đã lưu {}", path.display()));
-                    "Đã lưu"
+                    notify(&format!("{} {}", tr(["Đã lưu", "Saved"]), path.display()));
+                    ["Đã lưu", "Saved"]
                 }
                 None => {
-                    alert("Không lưu được ảnh, xem lại nơi lưu trong Tùy chọn.");
-                    "Không lưu được"
+                    alert(tr(SAVE_FAILED));
+                    ["Không lưu được", "Not saved"]
                 }
             }
         }
     };
-    with(|f| f.message = Some(message));
+    with(|f| f.message = Some(tr(message)));
     unsafe {
         InvalidateRect(hwnd, null(), 0);
         SetTimer(hwnd, MESSAGE_TIMER, 1500, None);
+    }
+}
+
+/// Menu cỡ có sẵn: cột trái ngang, cột phải dọc. Cỡ lớn hơn màn hình thì mờ đi.
+unsafe fn pick_size(hwnd: HWND) {
+    let Some(p) = with(|f| (Parts::at(f.area), f.area)) else { return };
+    let ((strip, btn), area, screen) = ((p.0.strip, p.0.btn), p.1, virtual_screen());
+    let sizes: Vec<_> = SIZES.iter().map(|s| (s.0, s.1)).chain(SIZES.iter().map(|s| (s.1, s.0))).collect();
+    let menu = CreatePopupMenu();
+    for (i, &(w, h)) in sizes.iter().enumerate() {
+        let ratio = SIZES[i % SIZES.len()].2;
+        let ratio = if w > h { ratio.into() } else { ratio.split(':').rev().collect::<Vec<_>>().join(":") };
+        let mut flags = if i == SIZES.len() { MF_MENUBARBREAK } else { MF_STRING };
+        if w > screen.w() || h > screen.h() {
+            flags |= MF_GRAYED;
+        }
+        if (w, h) == (area.w(), area.h()) {
+            flags |= MF_CHECKED;
+        }
+        AppendMenuW(menu, flags, i + 1, wide(&format!("{w} x {h}  ({ratio})")).as_ptr());
+    }
+    SetForegroundWindow(hwnd); // không có dòng này thì bấm ra ngoài menu không tự đóng
+    let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, strip.r - btn * BUTTONS.len() as i32, strip.b, 0, hwnd, null());
+    DestroyMenu(menu);
+    if picked > 0 {
+        let (w, h) = sizes[picked as usize - 1];
+        if let Some(area) = with(|f| {
+            f.set_area(Rect::new(f.area.l, f.area.t, w, h));
+            f.area
+        }) {
+            config::update(|c| c.frame = area);
+        }
     }
 }
 
@@ -258,7 +305,7 @@ impl Frame {
             }
             text(dc, glyph, r, ICONS, icon, 0, 0xFFFFFF);
         }
-        let hint = p.buttons().find(|b| Some(b.1) == self.hover).map(|b| b.3);
+        let hint = p.buttons().find(|b| Some(b.1) == self.hover).map(|b| tr(b.3));
         let size = format!("{} x {}", self.area.w(), self.area.h());
         let label = Rect { r: all.r - p.btn * BUTTONS.len() as i32, ..all };
         text(dc, self.message.or(hint).unwrap_or(&size), label, "Segoe UI", icon, 0, 0xFFFFFF);
@@ -296,6 +343,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     sync();
                     refresh_hotkeys();
                 }
+                Some(Hit::Button(Button::Size)) => pick_size(hwnd),
                 Some(Hit::Button(b)) => capture(b),
                 Some(h) => {
                     SetCapture(hwnd);

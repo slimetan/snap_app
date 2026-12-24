@@ -15,7 +15,7 @@ use crate::bitmap::{Bitmap, grab};
 use crate::draw::{Font, Gdiplus, Kind, Shape, caret, draw_shapes};
 use crate::geom::{Rect, place_bars, place_text_bar};
 use crate::ui::*;
-use crate::{alert, config, from_wide, notify, output, wide};
+use crate::{alert, config, from_wide, notify, output, tr, wide};
 
 const CLASS: *const u16 = w!("snap_app_overlay");
 
@@ -34,32 +34,32 @@ enum Button {
 }
 
 /// (nút, ký tự trong font Segoe MDL2 Assets, chú thích). Ký tự rỗng: icon tự vẽ.
-const SIDE: [(Button, &str, &str); 8] = [
-    (Button::Tool(Kind::Pen), "\u{E70F}", "Bút"),
-    (Button::Tool(Kind::Line), "", "Đường thẳng"),
-    (Button::Tool(Kind::Arrow), "", "Mũi tên"),
-    (Button::Tool(Kind::Box), "", "Khung chữ nhật"),
-    (Button::Tool(Kind::Marker), "\u{E7E6}", "Bút dạ"),
-    (Button::Tool(Kind::Text), "\u{E8D2}", "Chữ"),
-    (Button::Color, "", "Màu"),
-    (Button::Undo, "\u{E7A7}", "Hoàn tác (Ctrl+Z)"),
+const SIDE: [(Button, &str, [&str; 2]); 8] = [
+    (Button::Tool(Kind::Pen), "\u{E70F}", ["Bút", "Pen"]),
+    (Button::Tool(Kind::Line), "", ["Đường thẳng", "Line"]),
+    (Button::Tool(Kind::Arrow), "", ["Mũi tên", "Arrow"]),
+    (Button::Tool(Kind::Box), "", ["Khung chữ nhật", "Rectangle"]),
+    (Button::Tool(Kind::Marker), "\u{E7E6}", ["Bút dạ", "Marker"]),
+    (Button::Tool(Kind::Text), "\u{E8D2}", ["Chữ", "Text"]),
+    (Button::Color, "", ["Màu", "Color"]),
+    (Button::Undo, "\u{E7A7}", ["Hoàn tác (Ctrl+Z)", "Undo (Ctrl+Z)"]),
 ];
-const BAR: [(Button, &str, &str); 4] = [
-    (Button::Print, "\u{E749}", "In (Ctrl+P)"),
-    (Button::Copy, "\u{E8C8}", "Sao chép (Ctrl+C)"),
-    (Button::Save, "\u{E74E}", "Lưu (Ctrl+S)"),
-    (Button::Close, "\u{E711}", "Đóng (Esc)"),
+const BAR: [(Button, &str, [&str; 2]); 4] = [
+    (Button::Print, "\u{E749}", ["In (Ctrl+P)", "Print (Ctrl+P)"]),
+    (Button::Copy, "\u{E8C8}", ["Sao chép (Ctrl+C)", "Copy (Ctrl+C)"]),
+    (Button::Save, "\u{E74E}", ["Lưu (Ctrl+S)", "Save (Ctrl+S)"]),
+    (Button::Close, "\u{E711}", ["Đóng (Esc)", "Close (Esc)"]),
 ];
 
 /// Thanh chỉnh chữ, chỉ hiện khi cầm công cụ Chữ. Nút đầu rộng `FONT_UNITS` nút, ghi tên font và cỡ.
-const TEXT: [(Button, &str, &str); 7] = [
-    (Button::FontFace, "", "Chọn font chữ"),
-    (Button::FontSize(-1), "\u{E738}", "Chữ nhỏ hơn (lăn chuột)"),
-    (Button::FontSize(1), "\u{E710}", "Chữ to hơn (lăn chuột)"),
-    (Button::FontStyle(Font::BOLD), "B", "Đậm"),
-    (Button::FontStyle(Font::UNDERLINE), "U", "Gạch chân"),
-    (Button::FontStyle(Font::ITALIC), "I", "Nghiêng"),
-    (Button::FontStyle(Font::STRIKE), "S", "Gạch ngang"),
+const TEXT: [(Button, &str, [&str; 2]); 7] = [
+    (Button::FontFace, "", ["Chọn font chữ", "Choose font"]),
+    (Button::FontSize(-1), "\u{E738}", ["Chữ nhỏ hơn (lăn chuột)", "Smaller text (scroll)"]),
+    (Button::FontSize(1), "\u{E710}", ["Chữ to hơn (lăn chuột)", "Larger text (scroll)"]),
+    (Button::FontStyle(Font::BOLD), "B", ["Đậm", "Bold"]),
+    (Button::FontStyle(Font::UNDERLINE), "U", ["Gạch chân", "Underline"]),
+    (Button::FontStyle(Font::ITALIC), "I", ["Nghiêng", "Italic"]),
+    (Button::FontStyle(Font::STRIKE), "S", ["Gạch ngang", "Strikethrough"]),
 ];
 const FONT_UNITS: i32 = 6;
 
@@ -139,11 +139,11 @@ pub fn open() {
     let cfg = config::get();
     let Rect { l: x, t: y, .. } = virtual_screen();
     let Some(shot) = grab(virtual_screen(), cfg.cursor != 0) else {
-        return alert("Không chụp được màn hình.");
+        return alert(tr(["Không chụp được màn hình.", "Could not capture the screen."]));
     };
     let name = output::time_name();
     let Some(back) = Bitmap::new(shot.w, shot.h) else {
-        return alert("Không đủ bộ nhớ để chụp màn hình.");
+        return alert(tr(["Không đủ bộ nhớ để chụp màn hình.", "Not enough memory to capture the screen."]));
     };
     let (w, h, last) = (shot.w, shot.h, LAST.get());
     let area = Rect::new(0, 0, w, h);
@@ -153,7 +153,7 @@ pub fn open() {
             x, y, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null(),
         );
         if hwnd.is_null() {
-            return alert("Không mở được cửa sổ chụp.");
+            return alert(tr(["Không mở được cửa sổ chụp.", "Could not open the capture window."]));
         }
         let state = Box::new(Overlay {
             hwnd,
@@ -198,7 +198,7 @@ impl Overlay {
     }
 
     /// Các nút đang hiện: ô, nút, ký tự, chú thích.
-    fn buttons(l: &Layout) -> impl Iterator<Item = (Rect, Button, &'static str, &'static str)> {
+    fn buttons(l: &Layout) -> impl Iterator<Item = (Rect, Button, &'static str, [&'static str; 2])> {
         let (side, bar, n) = (l.side, l.bar, l.btn);
         let a = SIDE.iter().enumerate().map(move |(i, b)| (Rect::new(side.l, side.t + i as i32 * n, n, n), b.0, b.1, b.2));
         let b = BAR.iter().enumerate().map(move |(i, b)| (Rect::new(bar.l + i as i32 * n, bar.t, n, n), b.0, b.1, b.2));
@@ -434,7 +434,7 @@ impl Overlay {
 
         let mut label = format!("{}x{}", sel.w(), sel.h());
         if self.tool.is_some_and(|k| k != Kind::Text) {
-            label += &format!("  nét {}", self.width);
+            label += &format!("  {} {}", tr(["nét", "width"]), self.width);
         }
         let size = text_size(dc, &label, dpi_px(LABEL_PX));
         let (w, h) = (size.0 + dpi_px(8), size.1 + dpi_px(4));
@@ -473,6 +473,7 @@ impl Overlay {
             }
         }
         if let Some((r, _, _, hint)) = Self::buttons(&l).find(|b| Some(b.1) == self.hover) {
+            let hint = tr(hint);
             let size = text_size(dc, hint, dpi_px(13));
             let (w, h) = (size.0 + dpi_px(12), size.1 + dpi_px(6));
             let gap = dpi_px(6);
@@ -566,14 +567,18 @@ unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
         Button::Copy | Button::Save | Button::Print => {
             let Some(mut img) = (*state).result() else { return };
             let done = match button {
-                Button::Copy => output::copy(hwnd, &mut img).then_some("Đã sao chép ảnh.".to_string()).ok_or("Không ghi được vào clipboard, app khác đang giữ."),
+                Button::Copy => output::copy(hwnd, &mut img)
+                    .then(|| tr(["Đã sao chép ảnh.", "Image copied."]).to_string())
+                    .ok_or(["Không ghi được vào clipboard, app khác đang giữ.", "Could not write to the clipboard, another app is using it."]),
                 Button::Save => {
                     let Some(path) = output::ask_path(hwnd, &(*state).name.clone()) else { return };
-                    output::encode(&path, &mut img, config::get().quality).then(|| format!("Đã lưu {}", path.display())).ok_or("Không lưu được ảnh vào chỗ đã chọn.")
+                    output::encode(&path, &mut img, config::get().quality)
+                        .then(|| format!("{} {}", tr(["Đã lưu", "Saved"]), path.display()))
+                        .ok_or(["Không lưu được ảnh vào chỗ đã chọn.", "Could not save the image there."])
                 }
                 _ => {
                     let Some(ok) = output::print(hwnd, &mut img) else { return };
-                    ok.then_some("Đã gửi ảnh tới máy in.".to_string()).ok_or("Không in được.")
+                    ok.then(|| tr(["Đã gửi ảnh tới máy in.", "Image sent to the printer."]).to_string()).ok_or(["Không in được.", "Printing failed."])
                 }
             };
             match done {
@@ -582,7 +587,7 @@ unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
                     notify(&message);
                 }
                 Err(message) => {
-                    MessageBoxW(hwnd, wide(message).as_ptr(), w!("snap_app"), MB_ICONERROR);
+                    MessageBoxW(hwnd, wide(tr(message)).as_ptr(), w!("snap_app"), MB_ICONERROR);
                 }
             }
         }

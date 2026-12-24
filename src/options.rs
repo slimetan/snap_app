@@ -12,7 +12,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::w;
 
-use crate::{alert, config, from_wide, output, wide};
+use crate::{alert, config, from_wide, output, tr, wide};
 
 const NOTIFY: i32 = 101;
 const KEEP_REGION: i32 = 102;
@@ -21,6 +21,7 @@ const AUTOSTART: i32 = 104;
 const FRAME: i32 = 105;
 const SAVE_DIR: i32 = 106;
 const SAVE_PICK: i32 = 107;
+const LANGUAGE: i32 = 108;
 const REGION_ON: i32 = 201;
 const REGION_KEY: i32 = 202;
 const FULL_ON: i32 = 203;
@@ -39,7 +40,10 @@ const RUN_NAME: *const u16 = w!("snap_app");
 pub fn show() {
     unsafe {
         let module = GetModuleHandleW(null());
-        let pages = [10usize, 11, 12].map(|id| PROPSHEETPAGEW {
+        // mẫu tiếng Anh có số hiệu lớn hơn 10
+        let first = if config::get().english != 0 { 20usize } else { 10 };
+        let title = wide(tr(["Tùy chọn", "Options"]));
+        let pages = [first, first + 1, first + 2].map(|id| PROPSHEETPAGEW {
             dwSize: size_of::<PROPSHEETPAGEW>() as u32,
             hInstance: module,
             Anonymous1: PROPSHEETPAGEW_0 { pszTemplate: id as *const u16 },
@@ -50,7 +54,7 @@ pub fn show() {
             dwSize: size_of::<PROPSHEETHEADERW_V2>() as u32,
             dwFlags: PSH_PROPSHEETPAGE | PSH_NOAPPLYNOW | PSH_NOCONTEXTHELP,
             hInstance: module,
-            pszCaption: w!("Tùy chọn"),
+            pszCaption: title.as_ptr(),
             nPages: pages.len() as u32,
             ..Default::default()
         };
@@ -86,10 +90,15 @@ unsafe extern "system" fn page_proc(page: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             for (id, key) in [(REGION_KEY, cfg.region_key), (FULL_KEY, cfg.full_key), (FRAME_KEY, cfg.frame_key)] {
                 SendMessageW(item(id), HKM_SETHOTKEY, key as usize, 0);
             }
-            for name in [w!("PNG"), w!("JPEG")] {
-                SendMessageW(item(FORMAT), CB_ADDSTRING, 0, name as isize);
+            for (id, names, picked) in [
+                (FORMAT, [w!("PNG"), w!("JPEG")], cfg.jpeg),
+                (LANGUAGE, [w!("Tiếng Việt"), w!("English")], cfg.english),
+            ] {
+                for name in names {
+                    SendMessageW(item(id), CB_ADDSTRING, 0, name as isize);
+                }
+                SendMessageW(item(id), CB_SETCURSEL, picked as usize, 0);
             }
-            SendMessageW(item(FORMAT), CB_SETCURSEL, cfg.jpeg as usize, 0);
             SendMessageW(item(QUALITY), TBM_SETRANGE, 1, 100 << 16);
             SendMessageW(item(QUALITY), TBM_SETPOS, 1, cfg.quality as isize);
             show_save_dir(page, &cfg.save_base);
@@ -124,6 +133,7 @@ unsafe fn apply(page: HWND) {
         cfg.keep_region = checked(KEEP_REGION);
         cfg.cursor = checked(CURSOR);
         cfg.frame_on = checked(FRAME);
+        cfg.english = send(LANGUAGE, CB_GETCURSEL).max(0);
         let dir = save_dir_text(page);
         // chưa đổi thì giữ nguyên, để mặc định vẫn đi theo thư mục Pictures
         if dir != output::save_dir(&cfg.save_base).to_string_lossy() {
@@ -131,7 +141,7 @@ unsafe fn apply(page: HWND) {
         }
         let on = checked(AUTOSTART) != 0;
         if on != autostart() && !set_autostart(on) {
-            alert("Không đổi được mục chạy cùng Windows.");
+            alert(tr(["Không đổi được mục tự mở cùng Windows.", "Could not change the start-with-Windows setting."]));
         }
     } else if !GetDlgItem(page, REGION_ON).is_null() {
         cfg.region_on = checked(REGION_ON);
@@ -145,11 +155,14 @@ unsafe fn apply(page: HWND) {
         cfg.quality = send(QUALITY, TBM_GETPOS);
     }
     if cfg != config::get() && !config::save(cfg) {
-        alert("Không ghi được snap.ini cạnh file exe, cấu hình chỉ dùng cho lần chạy này.");
+        alert(tr([
+            "Không ghi được snap.ini cạnh file exe, cấu hình chỉ dùng cho lần chạy này.",
+            "Could not write snap.ini next to the exe. Settings only last for this run.",
+        ]));
     }
 }
 
-/// Ô nơi lưu hiện đúng thư mục ảnh sẽ nằm, gồm cả `Snap App`.
+/// Chưa chọn nơi lưu thì hiện thư mục mặc định.
 unsafe fn show_save_dir(page: HWND, base: &str) {
     SetDlgItemTextW(page, SAVE_DIR, wide(&output::save_dir(base).to_string_lossy()).as_ptr());
 }
@@ -162,9 +175,10 @@ unsafe fn save_dir_text(page: HWND) -> String {
 
 unsafe fn pick_folder(page: HWND) -> Option<String> {
     let current = wide(&save_dir_text(page));
+    let title = wide(tr(["Chọn nơi lưu ảnh", "Choose where to save images"]));
     let info = BROWSEINFOW {
         hwndOwner: GetParent(page),
-        lpszTitle: w!("Chọn nơi lưu ảnh. App tự tạo thư mục «Snap App» trong đó."),
+        lpszTitle: title.as_ptr(),
         ulFlags: BIF_NEWDIALOGSTYLE | BIF_RETURNONLYFSDIRS,
         lpfn: Some(start_at),
         lParam: current.as_ptr() as isize,

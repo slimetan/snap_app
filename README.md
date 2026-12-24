@@ -9,8 +9,8 @@ App chụp màn hình cho Windows kiểu Lightshot, viết bằng Rust: nằm �
 - `` Ctrl+` ``: chụp vùng. `` Alt+` ``: lưu cả màn hình, không hỏi. Bấm icon ở khay cũng chụp vùng, chuột phải mở menu.
 - Trong lúc chụp: kéo để chọn, kéo trong vùng để dời, kéo ô vuông để giãn. Lăn chuột đổi độ dày nét / cỡ chữ.
 - Công cụ Chữ có thanh riêng: font, cỡ, đậm, gạch chân, nghiêng, gạch ngang. Đổi lúc đang gõ thì áp vào ô đang gõ; app nhớ kiểu chữ cho lần sau.
-- **Khung nổi**: bật ở menu khay hoặc Tùy chọn. Khung nằm trên mọi cửa sổ, bên trong bấm xuyên qua được, không lọt vào ảnh chụp. Kéo thanh tiêu đề để dời, kéo viền để giãn; `` Ctrl+Shift+` `` hoặc nút máy ảnh để chụp và lưu vùng đó. Vẫn chụp vùng bình thường khi khung đang hiện.
-- **Nơi lưu**: chọn thư mục trong Tùy chọn (mặc định Pictures), app tạo thư mục con `Snap App` trong đó. Tên file theo lúc chụp: `Screenshot_20261224_231659_126.png`.
+- **Khung nổi**: bật ở menu khay hoặc Tùy chọn. Khung nằm trên mọi cửa sổ, bên trong bấm xuyên qua được, không lọt vào ảnh chụp. Kéo thanh tiêu đề để dời, kéo viền để giãn; `` Ctrl+Shift+` `` hoặc nút máy ảnh để chụp và lưu vùng đó. Nút mũi tên có sẵn các cỡ 16:9 và 4:3, ngang và dọc; cỡ to hơn màn hình thì mờ. Vẫn chụp vùng bình thường khi khung đang hiện.
+- **Nơi lưu**: chọn thư mục trong Tùy chọn (mặc định Pictures), ảnh nằm thẳng trong đó. Tên file theo lúc chụp: `Screenshot_20261224_231659_126.png`.
 
 | Phím | Việc |
 |---|---|
@@ -20,7 +20,9 @@ App chụp màn hình cho Windows kiểu Lightshot, viết bằng Rust: nằm �
 | Esc | Bỏ ô chữ đang gõ, hoặc đóng |
 
 - Phím tắt bị app khác giữ thì app báo, và tự nhận lại trong 5 giây sau khi app kia nhả.
-- Cấu hình ở `snap.ini` cạnh exe. Muốn dời exe đi chỗ khác thì tắt rồi bật lại «Tự mở khi Windows khởi động».
+- Giao diện tiếng Việt hoặc tiếng Anh, đổi trong Tùy chọn.
+- Đưa sang máy khác: chép riêng `snap.exe` là chạy, không cần cài gì (Windows 10 trở lên, 64 bit). Exe chưa ký số nên lần đầu Windows có thể báo «Windows protected your PC»: bấm More info → Run anyway.
+- Cấu hình ở `snap.ini` cạnh exe, nên để exe trong thư mục ghi được (không phải `Program Files`). Muốn dời exe đi chỗ khác thì tắt rồi bật lại «Tự mở khi Windows khởi động».
 
 ## Giới hạn
 - Ô chọn phím của Windows không nhận Print Screen. Có thể ghi `region_key=44` vào `snap.ini` rồi mở lại app (chưa thử).
@@ -48,7 +50,7 @@ Bản có `debug_assertions` dùng tên cửa sổ riêng nên chạy song song 
 | `src/draw.rs` | Các hình vẽ (GDI+) và chữ (GDI) |
 | `src/bitmap.rs` | Ảnh trong bộ nhớ, chụp màn hình |
 | `src/output.rs` | Clipboard, file, máy in |
-| `src/options.rs`, `res/app.rc` | Hộp thoại Tùy chọn |
+| `src/options.rs`, `res/pages.rc` | Hộp thoại Tùy chọn; `app.rc` nạp mẫu 2 lần cho 2 ngôn ngữ |
 | `src/config.rs` | Đọc / ghi `snap.ini` |
 
 Thư viện duy nhất là `windows-sys`. Vẽ và nén PNG / JPEG dùng GDI+ có sẵn của Windows; ảnh màn hình và GDI+ chỉ nằm trong RAM lúc đang chụp.

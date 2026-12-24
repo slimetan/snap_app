@@ -1,5 +1,11 @@
 # Nhật ký
 
+## Phase 03 (2026-12-24)
+- 0.3.0. Khung nổi có menu cỡ sẵn 16:9 và 4:3, ngang và dọc.
+- Giao diện tiếng Anh, đổi trong Tùy chọn.
+- Ảnh lưu thẳng vào thư mục đã chọn, không tạo thư mục con `Snap App`.
+- Exe gộp sẵn thư viện C, chạy được trên máy chưa cài Visual C++ Redistributable.
+
 ## Phase 02 (2026-12-24)
 - 0.2.0. Khung nổi: chụp một vùng cố định, bật tắt ở khay và Tùy chọn, có phím riêng.
 - Công cụ Chữ: chọn font, cỡ, đậm, gạch chân, nghiêng, gạch ngang; nhớ cho lần sau.

@@ -31,6 +31,9 @@ const KEY_FULL: i32 = 2;
 const KEY_FRAME: i32 = 3;
 const RETRY_TIMER: usize = 1;
 
+pub const SAVE_FAILED: [&str; 2] =
+    ["Không lưu được ảnh, xem lại nơi lưu trong Tùy chọn.", "Could not save the image. Check the save folder in Options."];
+
 const MENU_REGION: usize = 1;
 const MENU_FULL: usize = 2;
 const MENU_FRAME: usize = 3;
@@ -45,6 +48,11 @@ thread_local! {
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
+}
+
+/// Chọn chuỗi [tiếng Việt, tiếng Anh] theo ngôn ngữ trong Tùy chọn.
+pub fn tr([vi, en]: [&'static str; 2]) -> &'static str {
+    if config::get().english != 0 { en } else { vi }
 }
 
 /// Chuỗi trong ô đệm, tới số 0 đầu tiên.
@@ -96,7 +104,7 @@ fn tray(action: NOTIFY_ICON_MESSAGE, balloon: Option<&str>) {
             ),
             ..Default::default()
         };
-        put(&mut data.szTip, "snap_app: bấm để chụp màn hình");
+        put(&mut data.szTip, tr(["snap_app: bấm để chụp màn hình", "snap_app: click to take a screenshot"]));
         if let Some(s) = balloon {
             data.uFlags |= NIF_INFO;
             put(&mut data.szInfoTitle, "snap_app");
@@ -128,7 +136,10 @@ pub fn notify(s: &str) {
 pub fn refresh_hotkeys() {
     unsafe { KillTimer(MAIN.get(), RETRY_TIMER) };
     if !register_hotkeys() {
-        alert("Có phím tắt bị trùng hoặc đang bị app khác giữ. Tắt app đó (phím sẽ tự chạy) hoặc đổi phím trong Tùy chọn.");
+        alert(tr([
+            "Có phím tắt bị trùng hoặc đang bị app khác giữ. Tắt app đó (phím sẽ tự chạy) hoặc đổi phím trong Tùy chọn.",
+            "A hotkey is duplicated or held by another app. Close that app (the key then works by itself) or change it in Options.",
+        ]));
         unsafe { SetTimer(MAIN.get(), RETRY_TIMER, 5000, None) };
     }
 }
@@ -162,8 +173,8 @@ fn save_full() {
     let shot = bitmap::grab(ui::virtual_screen(), config::get().cursor != 0);
     let saved = shot.and_then(|mut img| output::save_quick(&mut img, &name));
     match saved {
-        Some(path) => notify(&format!("Đã lưu {}", path.display())),
-        None => alert("Không lưu được ảnh, xem lại nơi lưu trong Tùy chọn."),
+        Some(path) => notify(&format!("{} {}", tr(["Đã lưu", "Saved"]), path.display())),
+        None => alert(tr(SAVE_FAILED)),
     }
 }
 
@@ -176,19 +187,21 @@ unsafe fn show_options(hwnd: HWND) {
     OPTIONS_OPEN.set(true);
     options::show();
     OPTIONS_OPEN.set(false);
+    tray(NIM_MODIFY, None); // chú thích của icon theo ngôn ngữ vừa chọn
     frame::sync();
     refresh_hotkeys();
 }
 
 unsafe fn show_menu(hwnd: HWND) {
     let menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, MENU_REGION, w!("Chụp vùng"));
-    AppendMenuW(menu, MF_STRING, MENU_FULL, w!("Lưu ảnh toàn màn hình"));
+    let add = |flags, id, label| AppendMenuW(menu, MF_STRING | flags, id, wide(tr(label)).as_ptr());
+    add(0, MENU_REGION, ["Chụp vùng", "Capture region"]);
+    add(0, MENU_FULL, ["Lưu ảnh toàn màn hình", "Save full screen"]);
     let check = if config::get().frame_on != 0 { MF_CHECKED } else { MF_UNCHECKED };
-    AppendMenuW(menu, MF_STRING | check, MENU_FRAME, w!("Khung nổi"));
+    add(check, MENU_FRAME, ["Khung nổi", "Floating frame"]);
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
-    AppendMenuW(menu, MF_STRING, MENU_OPTIONS, w!("Tùy chọn..."));
-    AppendMenuW(menu, MF_STRING, MENU_EXIT, w!("Thoát"));
+    add(0, MENU_OPTIONS, ["Tùy chọn...", "Options..."]);
+    add(0, MENU_EXIT, ["Thoát", "Exit"]);
     SetMenuDefaultItem(menu, MENU_REGION as u32, 0);
     let mut p = POINT { x: 0, y: 0 };
     GetCursorPos(&mut p);

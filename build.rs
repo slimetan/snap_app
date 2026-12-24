@@ -18,4 +18,7 @@ fn main() {
         .status().unwrap().success();
     assert!(ok, "rc.exe lỗi");
     println!("cargo:rustc-link-arg-bins={}", res.display());
+    // gộp thư viện C vào exe để chạy được trên máy chưa cài Visual C++ Redistributable
+    println!("cargo:rustc-link-arg-bins=/NODEFAULTLIB:msvcrt.lib");
+    println!("cargo:rustc-link-arg-bins=/DEFAULTLIB:libcmt.lib");
 }

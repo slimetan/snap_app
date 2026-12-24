@@ -10,8 +10,6 @@ use crate::draw::Font;
 use crate::geom::Rect;
 use crate::{from_wide, wide};
 
-const FOLDER: &str = "Snap App";
-
 /// Số nguyên: cờ bật / tắt là 1 / 0.
 /// Phím tắt theo dạng của ô HOTKEY: byte thấp = mã phím, byte cao = Shift 1, Ctrl 2, Alt 4.
 #[derive(Clone, PartialEq, Debug)]
@@ -30,7 +28,8 @@ pub struct Config {
     pub frame_key_on: i32,
     pub frame_key: i32,
     pub frame: Rect,
-    /// Thư mục người dùng chọn, rỗng = Pictures. Ảnh nằm trong thư mục con `Snap App` của nó.
+    pub english: i32,
+    /// Nơi lưu ảnh, rỗng = Pictures.
     pub save_base: String,
     pub font: Font,
 }
@@ -51,6 +50,7 @@ impl Default for Config {
             frame_key_on: 1,
             frame_key: 0x300 | VK_OEM_3 as i32,
             frame: Rect::new(200, 200, 1280, 720),
+            english: 0,
             save_base: String::new(),
             font: Font { face: "Segoe UI".into(), pt: 14, style: 0 },
         }
@@ -88,7 +88,7 @@ impl Field for String {
 }
 
 impl Config {
-    fn fields(&mut self) -> [(&'static str, &mut dyn Field); 20] {
+    fn fields(&mut self) -> [(&'static str, &mut dyn Field); 21] {
         [
             ("notify", &mut self.notify),
             ("keep_region", &mut self.keep_region),
@@ -106,6 +106,7 @@ impl Config {
             ("frame_top", &mut self.frame.t),
             ("frame_right", &mut self.frame.r),
             ("frame_bottom", &mut self.frame.b),
+            ("english", &mut self.english),
             ("save_base", &mut self.save_base),
             ("font_face", &mut self.font.face),
             ("font_pt", &mut self.font.pt),
@@ -169,11 +170,6 @@ pub fn update(change: impl FnOnce(&mut Config)) {
     }
 }
 
-/// Thư mục `Snap App` trong thư mục đã chọn; chọn đúng một thư mục tên đó thì không lồng thêm.
-pub fn snap_folder(base: &Path) -> PathBuf {
-    if base.file_name().is_some_and(|n| n.eq_ignore_ascii_case(FOLDER)) { base.into() } else { base.join(FOLDER) }
-}
-
 /// Đổi mã của ô HOTKEY sang (modifier, mã phím) cho `RegisterHotKey`: hai bên đảo chỗ Shift và Alt.
 pub fn hotkey_parts(key: i32) -> (u32, u32) {
     let flags = (key >> 8) as u32;
@@ -196,13 +192,6 @@ mod tests {
         assert_eq!(hotkey_parts(cfg.region_key), (MOD_NOREPEAT | MOD_CONTROL, VK_OEM_3 as u32));
         assert_eq!(hotkey_parts(cfg.full_key), (MOD_NOREPEAT | MOD_ALT, VK_OEM_3 as u32));
         assert_eq!(hotkey_parts(cfg.frame_key), (MOD_NOREPEAT | MOD_SHIFT | MOD_CONTROL, VK_OEM_3 as u32));
-    }
-
-    #[test]
-    fn folder_is_not_nested_twice() {
-        assert_eq!(snap_folder(Path::new("D:\\Ảnh")), Path::new("D:\\Ảnh\\Snap App"));
-        assert_eq!(snap_folder(Path::new("D:\\snap app")), Path::new("D:\\snap app"));
-        assert_eq!(snap_folder(Path::new("D:\\")), Path::new("D:\\Snap App"));
     }
 
     #[test]

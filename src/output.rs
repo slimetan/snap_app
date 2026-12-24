@@ -111,13 +111,14 @@ pub fn time_name() -> String {
     )
 }
 
-/// Nơi lưu ảnh: `Snap App` trong thư mục đã chọn, chưa chọn thì trong Pictures.
+/// Nơi lưu ảnh, chưa chọn thì là Pictures.
 pub fn save_dir(base: &str) -> PathBuf {
-    let mut buf = [0u16; MAX_PATH as usize];
-    if base.is_empty() {
-        unsafe { SHGetFolderPathW(null_mut(), CSIDL_MYPICTURES as i32, null_mut(), 0, buf.as_mut_ptr()) };
+    if !base.is_empty() {
+        return base.into();
     }
-    config::snap_folder(Path::new(&if base.is_empty() { from_wide(&buf) } else { base.into() }))
+    let mut buf = [0u16; MAX_PATH as usize];
+    unsafe { SHGetFolderPathW(null_mut(), CSIDL_MYPICTURES as i32, null_mut(), 0, buf.as_mut_ptr()) };
+    from_wide(&buf).into()
 }
 
 /// Lưu thẳng vào nơi lưu, trả đường dẫn đã lưu.
