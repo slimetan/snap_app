@@ -1,24 +1,25 @@
 // Mẫu 3 tab của Tùy chọn; app.rc nạp hai lần, T() chọn ngôn ngữ
 #pragma code_page(65001)
 
-PAGE_GENERAL DIALOGEX 0, 0, 280, 146
+PAGE_GENERAL DIALOGEX 0, 0, 280, 164
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION T("Thông thường", "General")
 FONT 9, "Segoe UI"
 BEGIN
     AUTOCHECKBOX T("Hiện các thông &báo lưu và sao chép", "Show save and copy &notifications"), 101, 10, 12, 255, 12
-    AUTOCHECKBOX T("&Giữ vị trí vùng đã chọn", "&Keep selected region"), 102, 10, 30, 255, 12
+    AUTOCHECKBOX T("Giữ &vị trí vùng đã chọn", "&Keep selected region"), 102, 10, 30, 255, 12
     AUTOCHECKBOX T("Bao gồm &con trỏ chuột vào ảnh chụp màn hình", "Include mouse &cursor in screenshots"), 103, 10, 48, 255, 12
     AUTOCHECKBOX T("&Tự mở khi Windows khởi động", "&Start with Windows"), 104, 10, 66, 255, 12
     AUTOCHECKBOX T("Hiện &khung nổi trên màn hình", "Show &floating frame"), 105, 10, 84, 255, 12
     LTEXT T("&Nơi lưu ảnh", "Save &to"), -1, 10, 105, 45, 10
     EDITTEXT 106, 56, 103, 160, 13, ES_AUTOHSCROLL | ES_READONLY
     PUSHBUTTON T("Chọn...", "Browse..."), 107, 220, 102, 45, 15
-    LTEXT "Ngôn ngữ / &Language", -1, 10, 125, 90, 10
-    COMBOBOX 108, 160, 123, 105, 60, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+    AUTOCHECKBOX T("Bấm &Lưu thì lưu thẳng, không hỏi chỗ lưu", "Save &directly without asking where"), 109, 56, 121, 210, 12
+    LTEXT "Ngôn ngữ / Lan&guage", -1, 10, 143, 90, 10
+    COMBOBOX 108, 160, 141, 105, 60, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
 END
 
-PAGE_KEYS DIALOGEX 0, 0, 280, 146
+PAGE_KEYS DIALOGEX 0, 0, 280, 164
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION T("Phím tắt", "Hotkeys")
 FONT 9, "Segoe UI"
@@ -32,7 +33,7 @@ BEGIN
     LTEXT T("Phím này chỉ dùng khi khung nổi đang hiện.", "This key only works while the frame is visible."), -1, 22, 68, 240, 10
 END
 
-PAGE_FORMAT DIALOGEX 0, 0, 280, 146
+PAGE_FORMAT DIALOGEX 0, 0, 280, 164
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION T("Định dạng", "Format")
 FONT 9, "Segoe UI"

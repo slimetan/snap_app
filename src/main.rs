@@ -144,24 +144,39 @@ pub fn refresh_hotkeys() {
     }
 }
 
-/// Trả false nếu có phím không đăng ký được. Phím chụp khung chỉ giữ khi khung đang hiện.
-fn register_hotkeys() -> bool {
+/// (số hiệu, có bật, phím). Phím chụp khung chỉ giữ khi khung đang hiện.
+fn hotkeys() -> [(i32, i32, i32); 3] {
     let cfg = config::get();
-    let mut ok = true;
-    for (id, on, key) in [
+    [
         (KEY_REGION, cfg.region_on, cfg.region_key),
         (KEY_FULL, cfg.full_on, cfg.full_key),
         (KEY_FRAME, cfg.frame_on & cfg.frame_key_on, cfg.frame_key),
-    ] {
-        let (mods, vk) = config::hotkey_parts(key);
-        unsafe {
+    ]
+}
+
+/// Trả false nếu có phím không đăng ký được.
+fn register_hotkeys() -> bool {
+    let mut ok = true;
+    unsafe {
+        // nhả hết trước, không thì hai mục đổi phím cho nhau sẽ báo trùng
+        for (id, ..) in hotkeys() {
             UnregisterHotKey(MAIN.get(), id);
+        }
+        for (id, on, key) in hotkeys() {
+            let (mods, vk) = config::hotkey_parts(key);
             if on != 0 && vk != 0 {
                 ok &= RegisterHotKey(MAIN.get(), id, mods, vk) != 0;
             }
         }
     }
     ok
+}
+
+/// Áp cấu hình vừa đổi trong Tùy chọn, kể cả khi hộp thoại còn mở.
+pub fn settings_changed() {
+    tray(NIM_MODIFY, None); // chú thích của icon theo ngôn ngữ vừa chọn
+    frame::sync();
+    refresh_hotkeys();
 }
 
 fn save_full() {
@@ -178,18 +193,10 @@ fn save_full() {
     }
 }
 
-unsafe fn show_options(hwnd: HWND) {
-    // nhả phím tắt để gõ lại được chính phím đó trong ô chọn phím
-    KillTimer(hwnd, RETRY_TIMER);
-    for id in [KEY_REGION, KEY_FULL, KEY_FRAME] {
-        UnregisterHotKey(hwnd, id);
-    }
+fn show_options() {
     OPTIONS_OPEN.set(true);
     options::show();
     OPTIONS_OPEN.set(false);
-    tray(NIM_MODIFY, None); // chú thích của icon theo ngôn ngữ vừa chọn
-    frame::sync();
-    refresh_hotkeys();
 }
 
 unsafe fn show_menu(hwnd: HWND) {
@@ -216,7 +223,7 @@ unsafe fn show_menu(hwnd: HWND) {
             frame::sync();
             refresh_hotkeys();
         }
-        MENU_OPTIONS => show_options(hwnd),
+        MENU_OPTIONS => show_options(),
         MENU_EXIT => {
             DestroyWindow(hwnd);
         }
@@ -226,6 +233,7 @@ unsafe fn show_menu(hwnd: HWND) {
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_HOTKEY if hotkeys().iter().any(|k| k.0 == wp as i32 && options::typed_hotkey(k.2)) => {}
         WM_HOTKEY if wp as i32 == KEY_REGION => overlay::open(),
         WM_HOTKEY if wp as i32 == KEY_FULL => save_full(),
         WM_HOTKEY if overlay::is_open() => {}

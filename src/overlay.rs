@@ -570,9 +570,16 @@ unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
                 Button::Copy => output::copy(hwnd, &mut img)
                     .then(|| tr(["Đã sao chép ảnh.", "Image copied."]).to_string())
                     .ok_or(["Không ghi được vào clipboard, app khác đang giữ.", "Could not write to the clipboard, another app is using it."]),
-                Button::Save => output::save_quick(&mut img, &(*state).name)
-                    .map(|path| format!("{} {}", tr(["Đã lưu", "Saved"]), path.display()))
-                    .ok_or(SAVE_FAILED),
+                Button::Save => {
+                    let (cfg, name) = (config::get(), (*state).name.clone());
+                    let saved = if cfg.save_direct != 0 {
+                        output::save_quick(&mut img, &name)
+                    } else {
+                        let Some(path) = output::ask_path(hwnd, &name) else { return };
+                        output::encode(&path, &mut img, cfg.quality).then_some(path)
+                    };
+                    saved.map(|path| format!("{} {}", tr(["Đã lưu", "Saved"]), path.display())).ok_or(SAVE_FAILED)
+                }
                 _ => {
                     let Some(ok) = output::print(hwnd, &mut img) else { return };
                     ok.then(|| tr(["Đã gửi ảnh tới máy in.", "Image sent to the printer."]).to_string()).ok_or(["Không in được.", "Printing failed."])
@@ -648,7 +655,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             IS_OPEN.set(false);
             config::update(|c| c.font = s.font.clone());
             drop(s);
-            // hộp thoại in / font kéo theo nhiều DLL của Explorer, trả RAM đó lại cho máy
+            // hộp thoại lưu / in kéo theo nhiều DLL của Explorer, trả RAM đó lại cho máy
             SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),

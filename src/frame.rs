@@ -15,7 +15,7 @@ use crate::bitmap::{Bitmap, grab};
 use crate::draw::Gdiplus;
 use crate::geom::Rect;
 use crate::ui::*;
-use crate::{SAVE_FAILED, alert, config, notify, output, refresh_hotkeys, tr, wide};
+use crate::{SAVE_FAILED, alert, config, notify, options, output, refresh_hotkeys, tr, wide};
 
 const CLASS: *const u16 = w!("snap_app_frame");
 const MESSAGE_TIMER: usize = 1;
@@ -340,6 +340,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             match hit(p) {
                 Some(Hit::Button(Button::Close)) => {
                     config::update(|c| c.frame_on = 0);
+                    options::frame_closed();
                     sync();
                     refresh_hotkeys();
                 }

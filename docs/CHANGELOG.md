@@ -1,5 +1,10 @@
 # Nhật ký
 
+## Phase 05 (2026-12-25)
+- 1.2.0. Tùy chọn có nút Apply; phím tắt chạy cả khi Tùy chọn đang mở.
+- Thêm ô «Bấm Lưu thì lưu thẳng, không hỏi chỗ lưu» (mặc định bật).
+- Sửa: đổi chéo hai phím tắt cho nhau bị báo trùng.
+
 ## Phase 04 (2026-12-25)
 - 1.1.0. Nút Lưu và Ctrl+S ghi thẳng vào nơi lưu, không hiện hộp thoại hỏi chỗ lưu nữa.
 - Số phiên bản đi theo bản phát hành trên GitHub (v1.0 trước đó ghi 0.3.0 trong mã nguồn).

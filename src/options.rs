@@ -1,5 +1,6 @@
 //! Hộp thoại Tùy chọn (3 tab, mẫu ở `res/app.rc`) và mục chạy cùng Windows.
 
+use std::cell::Cell;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
@@ -7,12 +8,12 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Ole::{OleInitialize, OleUninitialize};
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::w;
 
-use crate::{alert, config, from_wide, output, tr, wide};
+use crate::{alert, config, from_wide, output, settings_changed, tr, wide};
 
 const NOTIFY: i32 = 101;
 const KEEP_REGION: i32 = 102;
@@ -22,6 +23,7 @@ const FRAME: i32 = 105;
 const SAVE_DIR: i32 = 106;
 const SAVE_PICK: i32 = 107;
 const LANGUAGE: i32 = 108;
+const SAVE_DIRECT: i32 = 109;
 const REGION_ON: i32 = 201;
 const REGION_KEY: i32 = 202;
 const FULL_ON: i32 = 203;
@@ -35,6 +37,31 @@ const TBM_GETPOS: u32 = WM_USER;
 
 const RUN_KEY: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_NAME: *const u16 = w!("snap_app");
+
+thread_local! {
+    /// Tab Thông thường đang mở.
+    static GENERAL: Cell<HWND> = const { Cell::new(null_mut()) };
+}
+
+/// Khung nổi vừa bị tắt từ bên ngoài: bỏ tick, để bấm OK không bật nó lại.
+pub fn frame_closed() {
+    unsafe { CheckDlgButton(GENERAL.get(), FRAME, 0) };
+}
+
+/// Phím tắt đang chạy mà bấm trong ô chọn phím thì Windows không đưa vào ô, nên tự điền vào.
+/// Trả false nếu con trỏ không ở ô chọn phím.
+pub fn typed_hotkey(key: i32) -> bool {
+    unsafe {
+        let field = GetFocus();
+        let id = GetDlgCtrlID(field);
+        if !matches!(id, REGION_KEY | FULL_KEY | FRAME_KEY) {
+            return false;
+        }
+        SendMessageW(field, HKM_SETHOTKEY, key as usize, 0);
+        SendMessageW(GetParent(field), WM_COMMAND, (EN_CHANGE << 16) as usize | id as usize, field as isize);
+        true
+    }
+}
 
 /// Mở hộp thoại, chờ tới khi đóng.
 pub fn show() {
@@ -52,7 +79,7 @@ pub fn show() {
         });
         let mut sheet = PROPSHEETHEADERW_V2 {
             dwSize: size_of::<PROPSHEETHEADERW_V2>() as u32,
-            dwFlags: PSH_PROPSHEETPAGE | PSH_NOAPPLYNOW | PSH_NOCONTEXTHELP,
+            dwFlags: PSH_PROPSHEETPAGE | PSH_NOCONTEXTHELP,
             hInstance: module,
             pszCaption: title.as_ptr(),
             nPages: pages.len() as u32,
@@ -60,12 +87,14 @@ pub fn show() {
         };
         sheet.Anonymous3.ppsp = pages.as_ptr().cast_mut();
         PropertySheetW(&mut sheet);
+        GENERAL.set(null_mut());
     }
 }
 
 /// Dùng chung cho cả 3 tab: ô nào không có ở tab này thì bỏ qua.
 unsafe extern "system" fn page_proc(page: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> isize {
     let item = |id| GetDlgItem(page, id);
+    let changed = || SendMessageW(GetParent(page), PSM_CHANGED, page as usize, 0); // làm sáng nút Apply
     let sync = || {
         for (check, key) in [(REGION_ON, REGION_KEY), (FULL_ON, FULL_KEY), (FRAME_KEY_ON, FRAME_KEY)] {
             EnableWindow(item(key), IsDlgButtonChecked(page, check) as i32);
@@ -75,6 +104,9 @@ unsafe extern "system" fn page_proc(page: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     match msg {
         WM_INITDIALOG => {
             let cfg = config::get();
+            if !item(FRAME).is_null() {
+                GENERAL.set(page);
+            }
             for (id, on) in [
                 (NOTIFY, cfg.notify),
                 (KEEP_REGION, cfg.keep_region),
@@ -83,6 +115,7 @@ unsafe extern "system" fn page_proc(page: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 (REGION_ON, cfg.region_on),
                 (FULL_ON, cfg.full_on),
                 (FRAME, cfg.frame_on),
+                (SAVE_DIRECT, cfg.save_direct),
                 (FRAME_KEY_ON, cfg.frame_key_on),
             ] {
                 CheckDlgButton(page, id, on as u32);
@@ -108,11 +141,16 @@ unsafe extern "system" fn page_proc(page: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_COMMAND if wp as i32 == SAVE_PICK => {
             if let Some(dir) = pick_folder(page) {
                 show_save_dir(page, &dir);
+                changed();
             }
             0
         }
         WM_COMMAND | WM_HSCROLL => {
             sync();
+            // ô nơi lưu chỉ đọc, nó báo đổi cả khi chính app điền chữ vào
+            if msg == WM_HSCROLL || matches!((wp >> 16) as u32, BN_CLICKED | CBN_SELCHANGE | EN_CHANGE) && wp as u16 as i32 != SAVE_DIR {
+                changed();
+            }
             0
         }
         WM_NOTIFY if (*(lp as *const NMHDR)).code == PSN_APPLY => {
@@ -133,6 +171,7 @@ unsafe fn apply(page: HWND) {
         cfg.keep_region = checked(KEEP_REGION);
         cfg.cursor = checked(CURSOR);
         cfg.frame_on = checked(FRAME);
+        cfg.save_direct = checked(SAVE_DIRECT);
         cfg.english = send(LANGUAGE, CB_GETCURSEL).max(0);
         let dir = save_dir_text(page);
         // chưa đổi thì giữ nguyên, để mặc định vẫn đi theo thư mục Pictures
@@ -154,7 +193,12 @@ unsafe fn apply(page: HWND) {
         cfg.jpeg = send(FORMAT, CB_GETCURSEL).max(0);
         cfg.quality = send(QUALITY, TBM_GETPOS);
     }
-    if cfg != config::get() && !config::save(cfg) {
+    if cfg == config::get() {
+        return;
+    }
+    let saved = config::save(cfg);
+    settings_changed();
+    if !saved {
         alert(tr([
             "Không ghi được snap.ini cạnh file exe, cấu hình chỉ dùng cho lần chạy này.",
             "Could not write snap.ini next to the exe. Settings only last for this run.",

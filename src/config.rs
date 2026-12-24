@@ -29,6 +29,8 @@ pub struct Config {
     pub frame_key: i32,
     pub frame: Rect,
     pub english: i32,
+    /// Nút Lưu ghi thẳng vào nơi lưu, 0 = hỏi chỗ lưu.
+    pub save_direct: i32,
     /// Nơi lưu ảnh, rỗng = Pictures.
     pub save_base: String,
     pub font: Font,
@@ -51,6 +53,7 @@ impl Default for Config {
             frame_key: 0x300 | VK_OEM_3 as i32,
             frame: Rect::new(200, 200, 1280, 720),
             english: 0,
+            save_direct: 1,
             save_base: String::new(),
             font: Font { face: "Segoe UI".into(), pt: 14, style: 0 },
         }
@@ -88,7 +91,7 @@ impl Field for String {
 }
 
 impl Config {
-    fn fields(&mut self) -> [(&'static str, &mut dyn Field); 21] {
+    fn fields(&mut self) -> [(&'static str, &mut dyn Field); 22] {
         [
             ("notify", &mut self.notify),
             ("keep_region", &mut self.keep_region),
@@ -107,6 +110,7 @@ impl Config {
             ("frame_right", &mut self.frame.r),
             ("frame_bottom", &mut self.frame.b),
             ("english", &mut self.english),
+            ("save_direct", &mut self.save_direct),
             ("save_base", &mut self.save_base),
             ("font_face", &mut self.font.face),
             ("font_pt", &mut self.font.pt),
