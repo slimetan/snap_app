@@ -46,8 +46,11 @@ const PNG: i32 = 301;
 const QUALITY: i32 = 302;
 const QUALITY_TEXT: i32 = 303;
 const JPEG: i32 = 304;
+const VERSION: i32 = 401;
+const HOMEPAGE: i32 = 402;
+const SOURCE: i32 = 403;
 const FIRST_TAB: i32 = 1001;
-const LAST_TAB: i32 = 1003;
+const LAST_TAB: i32 = 1004;
 const APPLY: i32 = 1010;
 const TBM_GETPOS: u32 = WM_USER;
 
@@ -105,6 +108,11 @@ pub fn typed_hotkey(key: i32) -> bool {
     }
 }
 
+/// Ô nằm trong thẻ của một tab, không phải nút tab hay OK / Huỷ / Áp dụng.
+fn is_setting(id: i32) -> bool {
+    (100..500).contains(&id)
+}
+
 fn is_key_field(id: i32) -> bool {
     matches!(id, REGION_KEY | FULL_KEY | FRAME_KEY)
 }
@@ -152,6 +160,8 @@ unsafe extern "system" fn dialog_proc(dialog: HWND, msg: u32, wp: WPARAM, lp: LP
                     }
                     sync(dialog);
                 }
+                HOMEPAGE => open_link(dialog, env!("CARGO_PKG_HOMEPAGE")),
+                SOURCE => open_link(dialog, env!("CARGO_PKG_REPOSITORY")),
                 tab @ FIRST_TAB..=LAST_TAB => show_tab(dialog, tab),
                 _ => sync(dialog),
             }
@@ -188,6 +198,10 @@ unsafe extern "system" fn dialog_proc(dialog: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         _ => 0,
     }
+}
+
+unsafe fn open_link(dialog: HWND, url: &str) {
+    ShellExecuteW(dialog, null(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL);
 }
 
 fn dpi(window: HWND) -> i32 {
@@ -228,6 +242,7 @@ unsafe fn fill_in(dialog: HWND) {
     SendMessageW(slider, TBM_SETRANGE, 1, 100 << 16);
     SendMessageW(slider, TBM_SETPOS, 1, cfg.quality as isize);
     show_save_dir(dialog, &cfg.save_base);
+    SetDlgItemTextW(dialog, VERSION, wide(env!("CARGO_PKG_VERSION")).as_ptr());
     sync(dialog);
 }
 
@@ -280,7 +295,7 @@ unsafe fn show_tab(dialog: HWND, tab: i32) {
     let mut child = GetWindow(dialog, GW_CHILD);
     while !child.is_null() {
         let id = GetDlgCtrlID(child);
-        if (100..400).contains(&id) {
+        if is_setting(id) {
             ShowWindow(child, if id / 100 == tab - FIRST_TAB + 1 { SW_SHOW } else { SW_HIDE });
         }
         child = GetWindow(child, GW_HWNDNEXT);
@@ -321,7 +336,7 @@ unsafe fn draw_control(dialog: HWND, nm: &NMCUSTOMDRAW) -> u32 {
     let (dc, r) = (buffer.dc, Rect::new(0, 0, area.w(), area.h()));
     let px = |n: i32| n * dpi(dialog) / 96;
     let state = |flag| nm.uItemState & flag != 0;
-    let on_card = (100..400).contains(&id);
+    let on_card = is_setting(id);
     let behind = if on_card { t.surface } else { t.background };
     fill(dc, r, behind);
 

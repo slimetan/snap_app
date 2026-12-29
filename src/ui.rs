@@ -53,6 +53,9 @@ pub fn fill(dc: HDC, r: Rect, color: COLORREF) {
     }
 }
 
+/// Chữ giao diện: dày hơn chữ thường, mỏng hơn chữ đậm. `res/pages.rc` ghi cùng tên này.
+pub const UI_FONT: &str = "Segoe UI Semibold";
+
 /// `style`: các cờ `Font::BOLD`...
 pub fn with_font<T>(dc: HDC, face: &str, px: i32, style: i32, f: impl FnOnce() -> T) -> T {
     let has = |flag: i32| (style & flag != 0) as u32;
@@ -82,7 +85,7 @@ pub fn text(dc: HDC, s: &str, r: Rect, face: &str, px: i32, style: i32, color: C
 pub fn text_size(dc: HDC, s: &str, px: i32) -> (i32, i32) {
     let s = wide(s);
     let mut size = SIZE { cx: 0, cy: 0 };
-    with_font(dc, "Segoe UI", px, 0, || unsafe { GetTextExtentPoint32W(dc, s.as_ptr(), s.len() as i32 - 1, &mut size) });
+    with_font(dc, UI_FONT, px, 0, || unsafe { GetTextExtentPoint32W(dc, s.as_ptr(), s.len() as i32 - 1, &mut size) });
     (size.cx, size.cy)
 }
 
@@ -90,7 +93,7 @@ pub fn text_size(dc: HDC, s: &str, px: i32) -> (i32, i32) {
 pub fn tag(dc: HDC, r: Rect, s: &str, px: i32) {
     let t = theme();
     panel(dc, r, r.h() / 2, t.surface, t.outline);
-    text(dc, s, r, "Segoe UI", px, 0, t.text);
+    text(dc, s, r, UI_FONT, px, 0, t.text);
 }
 
 /// Bảng màu giao diện, dạng màu của GDI.

@@ -1,5 +1,10 @@
 # Nhật ký
 
+## Phase 08 (2026-12-29)
+- 1.5.0. Chữ giao diện dày hơn (Segoe UI Semibold).
+- Thêm nút lưu có hỏi chỗ lưu, cạnh nút Lưu: Ctrl+Shift+C hoặc Ctrl+Shift+S. Chỉ áp cho ảnh đang chụp.
+- Tùy chọn có tab Thông tin: phiên bản, trang tác giả, mã nguồn.
+
 ## Phase 07 (2026-12-29)
 - 1.4.0. Tự cập nhật từ GitHub Releases: báo ở khay khi có bản mới, cập nhật bằng 1 mục trong menu chuột phải.
 

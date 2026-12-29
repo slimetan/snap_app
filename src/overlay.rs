@@ -30,6 +30,7 @@ enum Button {
     Print,
     Copy,
     Save,
+    SaveTo,
     Close,
 }
 
@@ -44,10 +45,11 @@ const SIDE: [(Button, &str, [&str; 2]); 8] = [
     (Button::Color, "", ["Màu", "Color"]),
     (Button::Undo, "\u{E7A7}", ["Hoàn tác (Ctrl+Z)", "Undo (Ctrl+Z)"]),
 ];
-const BAR: [(Button, &str, [&str; 2]); 4] = [
+const BAR: [(Button, &str, [&str; 2]); 5] = [
     (Button::Print, "\u{E749}", ["In (Ctrl+P)", "Print (Ctrl+P)"]),
     (Button::Copy, "\u{E8C8}", ["Sao chép (Ctrl+C)", "Copy (Ctrl+C)"]),
     (Button::Save, "\u{E74E}", ["Lưu (Ctrl+S)", "Save (Ctrl+S)"]),
+    (Button::SaveTo, "\u{E792}", ["Lưu, chọn chỗ lưu (Ctrl+Shift+C / S)", "Save, choose where (Ctrl+Shift+C / S)"]),
     (Button::Close, "\u{E711}", ["Đóng (Esc)", "Close (Esc)"]),
 ];
 
@@ -473,9 +475,9 @@ impl Overlay {
                 }
                 Button::FontFace => {
                     let label = format!("{}  {}", self.font.face, self.font.pt);
-                    text(dc, &label, r.inflate(-dpi_px(4)), "Segoe UI", dpi_px(13), 0, t.text);
+                    text(dc, &label, r.inflate(-dpi_px(4)), UI_FONT, dpi_px(13), 0, t.text);
                 }
-                Button::FontStyle(flag) => text(dc, glyph, r, "Segoe UI", dpi_px(16), flag, ink),
+                Button::FontStyle(flag) => text(dc, glyph, r, UI_FONT, dpi_px(16), flag, ink),
                 _ => text(dc, glyph, r, ICONS, dpi_px(15), 0, ink),
             }
         }
@@ -494,8 +496,8 @@ impl Overlay {
     }
 }
 
-fn ctrl_down() -> bool {
-    unsafe { GetKeyState(VK_CONTROL as i32) < 0 }
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(key as i32) < 0 }
 }
 
 /// Hộp thoại font của Windows: font, cỡ, đậm, nghiêng. Gạch chân, gạch ngang và màu giữ theo nút trên thanh.
@@ -571,15 +573,15 @@ unsafe fn perform(hwnd: HWND, state: *mut Overlay, button: Button) {
         Button::Close => {
             DestroyWindow(hwnd);
         }
-        Button::Copy | Button::Save | Button::Print => {
+        Button::Copy | Button::Save | Button::SaveTo | Button::Print => {
             let Some(mut img) = (*state).result() else { return };
             let done = match button {
                 Button::Copy => output::copy(hwnd, &mut img)
                     .then(|| tr(["Đã sao chép ảnh.", "Image copied."]).to_string())
                     .ok_or(["Không ghi được vào clipboard, app khác đang giữ.", "Could not write to the clipboard, another app is using it."]),
-                Button::Save => {
+                Button::Save | Button::SaveTo => {
                     let (cfg, name) = (config::get(), (*state).name.clone());
-                    let saved = if cfg.save_direct != 0 {
+                    let saved = if button == Button::Save && cfg.save_direct != 0 {
                         output::save_quick(&mut img, &name)
                     } else {
                         let Some(path) = output::ask_path(hwnd, &name) else { return };
@@ -644,7 +646,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 perform(hwnd, state, Button::Close);
             }
         }
-        WM_KEYDOWN if ctrl_down() => match wp as u8 {
+        WM_KEYDOWN if is_down(VK_CONTROL) => match wp as u8 {
+            b'C' | b'S' if is_down(VK_SHIFT) => perform(hwnd, state, Button::SaveTo),
             b'C' => perform(hwnd, state, Button::Copy),
             b'S' => perform(hwnd, state, Button::Save),
             b'P' => perform(hwnd, state, Button::Print),

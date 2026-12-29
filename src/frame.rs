@@ -312,7 +312,7 @@ impl Frame {
         let hint = p.buttons().find(|b| Some(b.1) == self.hover).map(|b| tr(b.3));
         let size = format!("{} x {}", self.area.w(), self.area.h());
         let label = Rect { r: all.r - p.btn * BUTTONS.len() as i32, ..all };
-        text(dc, self.message.or(hint).unwrap_or(&size), label, "Segoe UI", icon, 0, t.text);
+        text(dc, self.message.or(hint).unwrap_or(&size), label, UI_FONT, icon, 0, t.text);
     }
 }
 

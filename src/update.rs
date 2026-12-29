@@ -9,7 +9,7 @@ use windows_sys::w;
 
 use crate::{from_wide, wide};
 
-const RELEASES: &str = "https://github.com/slimetan/snap_app/releases";
+const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
 /// Bản mới hơn đã thấy trên GitHub, dạng `1.4`.
 static FOUND: Mutex<Option<String>> = Mutex::new(None);
