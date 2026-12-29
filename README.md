@@ -1,6 +1,6 @@
 # snap_app
 
-> Cập nhật: 2026-12-29 (Phase 08)
+> Cập nhật: 2026-12-29 (Phase 09)
 
 App chụp màn hình cho Windows kiểu Lightshot, viết bằng Rust: nằm ở khay, bấm phím là chụp, không tải gì lên mạng. Chỉ dùng mạng để xem và tải bản mới của app.
 
@@ -8,6 +8,7 @@ App chụp màn hình cho Windows kiểu Lightshot, viết bằng Rust: nằm �
 - Chạy `target\release\snap.exe`. Chỉ có 1 bản chạy; mở exe lần nữa là chụp luôn.
 - `` Ctrl+` ``: chụp vùng. `` Alt+` ``: lưu cả màn hình, không hỏi. Bấm icon ở khay cũng chụp vùng, chuột phải mở menu.
 - Trong lúc chụp: kéo để chọn, kéo trong vùng để dời, kéo ô vuông để giãn. Lăn chuột đổi độ dày nét / cỡ chữ.
+- **Che ô vuông**: kéo khung quanh chỗ cần che (email, số điện thoại), lăn chuột đổi cỡ ô. Mật khẩu hay mã bí mật thì để ô thật to: ô nhỏ vẫn có thể bị đoán ngược ra chữ.
 - Công cụ Chữ có thanh riêng: font, cỡ, đậm, gạch chân, nghiêng, gạch ngang. Đổi lúc đang gõ thì áp vào ô đang gõ; app nhớ kiểu chữ cho lần sau.
 - **Khung nổi**: bật ở menu khay hoặc Tùy chọn. Khung nằm trên mọi cửa sổ, bên trong bấm xuyên qua được, không lọt vào ảnh chụp. Kéo thanh tiêu đề để dời, kéo viền để giãn; `` Ctrl+Shift+` `` hoặc nút máy ảnh để chụp và lưu vùng đó. Nút mũi tên có sẵn các cỡ 16:9 và 4:3, ngang và dọc; cỡ to hơn màn hình thì mờ. Vẫn chụp vùng bình thường khi khung đang hiện.
 - **Nơi lưu**: chọn thư mục trong Tùy chọn (mặc định Pictures), mọi kiểu lưu đều ghi thẳng vào đó. Riêng một ảnh muốn để chỗ khác thì bấm nút cạnh nút Lưu, nơi lưu đã đặt không đổi. Muốn nút Lưu / Ctrl+S luôn hỏi chỗ lưu từng lần thì bỏ tick «Bấm Lưu thì lưu thẳng, không hỏi chỗ lưu». PNG hay JPEG cũng chọn trong Tùy chọn. Tên file theo lúc chụp: `Screenshot_20261224_231659_126.png`.
@@ -15,8 +16,8 @@ App chụp màn hình cho Windows kiểu Lightshot, viết bằng Rust: nằm �
 | Phím | Việc |
 |---|---|
 | Ctrl+C / Ctrl+S / Ctrl+P | Sao chép / lưu / in |
-| Ctrl+Shift+C hoặc Ctrl+Shift+S | Lưu, hỏi chỗ lưu cho riêng ảnh này |
-| Ctrl+Z | Hoàn tác |
+| Ctrl+Shift+S | Lưu, hỏi chỗ lưu cho riêng ảnh này |
+| Ctrl+Z / Ctrl+Shift+Z | Hoàn tác / làm lại |
 | Ctrl+A | Chọn cả màn hình |
 | Esc | Bỏ ô chữ đang gõ, hoặc đóng |
 

@@ -1,5 +1,11 @@
 # Nhật ký
 
+## Phase 09 (2026-12-29)
+- 1.6.0. Công cụ che ô vuông; lăn chuột đổi cỡ ô.
+- Làm lại nét vừa hoàn tác: Ctrl+Shift+Z.
+- Lưu chọn chỗ chỉ còn phím Ctrl+Shift+S; Ctrl+Shift+C trở lại là sao chép.
+- Sửa: bấm Ctrl+Z khi đang giữ chuột vẽ thì hình trước đó bị kéo theo.
+
 ## Phase 08 (2026-12-29)
 - 1.5.0. Chữ giao diện dày hơn (Segoe UI Semibold).
 - Thêm nút lưu có hỏi chỗ lưu, cạnh nút Lưu: Ctrl+Shift+C hoặc Ctrl+Shift+S. Chỉ áp cho ảnh đang chụp.

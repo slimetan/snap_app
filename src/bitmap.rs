@@ -49,6 +49,24 @@ impl Bitmap {
             std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize)
         }
     }
+
+    /// Màu trung bình 0xRRGGBB của một vùng, `area` phải nằm trong ảnh và không rỗng.
+    pub fn average(&self, area: Rect) -> u32 {
+        assert!(!area.is_empty() && area.intersect(&Rect::new(0, 0, self.w, self.h)) == area);
+        let pixels = unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts(self.bits, (self.w * self.h) as usize)
+        };
+        let mut sum = [0u64; 3];
+        for row in pixels.chunks_exact(self.w as usize).take(area.b as usize).skip(area.t as usize) {
+            for p in &row[area.l as usize..area.r as usize] {
+                for (i, s) in sum.iter_mut().enumerate() {
+                    *s += (p >> (16 - 8 * i) & 0xFF) as u64;
+                }
+            }
+        }
+        sum.iter().fold(0, |c, s| c << 8 | (s / (area.w() as u64 * area.h() as u64)) as u32)
+    }
 }
 
 impl Drop for Bitmap {

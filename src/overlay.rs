@@ -12,7 +12,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::w;
 
 use crate::bitmap::{Bitmap, grab};
-use crate::draw::{Font, Gdiplus, Kind, Shape, caret, draw_shapes};
+use crate::draw::{Font, Gdiplus, Kind, Shape, caret, draw_shapes, mosaic_cell};
 use crate::geom::{Rect, place_bars, place_text_bar};
 use crate::ui::*;
 use crate::{SAVE_FAILED, alert, config, from_wide, notify, output, tr, wide};
@@ -35,21 +35,22 @@ enum Button {
 }
 
 /// (nút, ký tự trong font Segoe MDL2 Assets, chú thích). Ký tự rỗng: icon tự vẽ.
-const SIDE: [(Button, &str, [&str; 2]); 8] = [
+const SIDE: [(Button, &str, [&str; 2]); 9] = [
     (Button::Tool(Kind::Pen), "\u{E70F}", ["Bút", "Pen"]),
     (Button::Tool(Kind::Line), "", ["Đường thẳng", "Line"]),
     (Button::Tool(Kind::Arrow), "", ["Mũi tên", "Arrow"]),
     (Button::Tool(Kind::Box), "", ["Khung chữ nhật", "Rectangle"]),
     (Button::Tool(Kind::Marker), "\u{E7E6}", ["Bút dạ", "Marker"]),
+    (Button::Tool(Kind::Mosaic), "", ["Che ô vuông (lăn chuột đổi cỡ ô)", "Pixelate (scroll to resize blocks)"]),
     (Button::Tool(Kind::Text), "\u{E8D2}", ["Chữ", "Text"]),
     (Button::Color, "", ["Màu", "Color"]),
-    (Button::Undo, "\u{E7A7}", ["Hoàn tác (Ctrl+Z)", "Undo (Ctrl+Z)"]),
+    (Button::Undo, "\u{E7A7}", ["Hoàn tác (Ctrl+Z), làm lại (Ctrl+Shift+Z)", "Undo (Ctrl+Z), redo (Ctrl+Shift+Z)"]),
 ];
 const BAR: [(Button, &str, [&str; 2]); 5] = [
     (Button::Print, "\u{E749}", ["In (Ctrl+P)", "Print (Ctrl+P)"]),
     (Button::Copy, "\u{E8C8}", ["Sao chép (Ctrl+C)", "Copy (Ctrl+C)"]),
     (Button::Save, "\u{E74E}", ["Lưu (Ctrl+S)", "Save (Ctrl+S)"]),
-    (Button::SaveTo, "\u{E792}", ["Lưu, chọn chỗ lưu (Ctrl+Shift+C / S)", "Save, choose where (Ctrl+Shift+C / S)"]),
+    (Button::SaveTo, "\u{E792}", ["Lưu, chọn chỗ lưu (Ctrl+Shift+S)", "Save, choose where (Ctrl+Shift+S)"]),
     (Button::Close, "\u{E711}", ["Đóng (Esc)", "Close (Esc)"]),
 ];
 
@@ -104,6 +105,8 @@ struct Overlay {
     /// Tên file theo lúc chụp.
     name: String,
     shapes: Vec<Shape>,
+    /// Hình vừa hoàn tác, chờ làm lại; vẽ hình mới thì bỏ.
+    undone: Vec<Shape>,
     typing: bool,
     hover: Option<Button>,
     _gdip: Gdiplus,
@@ -171,6 +174,7 @@ pub fn open() {
             font: cfg.font,
             name,
             shapes: Vec::new(),
+            undone: Vec::new(),
             typing: false,
             hover: None,
             _gdip: Gdiplus::start(),
@@ -266,6 +270,7 @@ impl Overlay {
                     let mut shape = Shape::new(kind, self.color, self.width, p);
                     shape.font = self.font.clone();
                     self.shapes.push(shape);
+                    self.undone.clear();
                     self.typing = kind == Kind::Text;
                     self.drag = Drag::Draw;
                 }
@@ -341,7 +346,15 @@ impl Overlay {
 
     fn undo(&mut self) {
         self.typing = false;
-        self.shapes.pop();
+        if matches!(self.drag, Drag::Draw) {
+            self.drag = Drag::None; // không thì chuột đang giữ kéo tiếp hình trước đó
+        }
+        self.undone.extend(self.shapes.pop().filter(|s| s.kind != Kind::Text || !s.text.is_empty()));
+        self.refresh();
+    }
+
+    fn redo(&mut self) {
+        self.shapes.extend(self.undone.pop());
         self.refresh();
     }
 
@@ -381,7 +394,7 @@ impl Overlay {
         let sel = self.sel?;
         let mut img = Bitmap::new(sel.w(), sel.h())?;
         unsafe { BitBlt(img.dc, 0, 0, img.w, img.h, self.shot.dc, sel.l, sel.t, SRCCOPY) };
-        draw_shapes(img.dc, &self.shapes, sel, (sel.l, sel.t));
+        draw_shapes(img.dc, &self.shot, &self.shapes, sel, (sel.l, sel.t));
         // có app đọc byte alpha trong clipboard, để 0 thì ảnh thành trong suốt
         img.pixels().iter_mut().for_each(|p| *p |= 0xFF00_0000);
         Some(img)
@@ -395,7 +408,7 @@ impl Overlay {
         let (dc, d) = (self.back.dc, dirty);
         unsafe { BitBlt(dc, d.l, d.t, d.w(), d.h(), self.shot.dc, d.l, d.t, SRCCOPY) };
         let sel = self.sel.unwrap_or_default();
-        draw_shapes(dc, &self.shapes, sel.intersect(&dirty), (0, 0));
+        draw_shapes(dc, &self.shot, &self.shapes, sel.intersect(&dirty), (0, 0));
         self.dim_outside(sel, dirty);
         if self.sel.is_some() {
             self.paint_controls(sel);
@@ -435,8 +448,10 @@ impl Overlay {
         }
 
         let mut label = format!("{}x{}", sel.w(), sel.h());
-        if self.tool.is_some_and(|k| k != Kind::Text) {
-            label += &format!("  {} {}", tr(["nét", "width"]), self.width);
+        match self.tool {
+            None | Some(Kind::Text) => {}
+            Some(Kind::Mosaic) => label += &format!("  {} {}", tr(["ô", "block"]), mosaic_cell(self.width)),
+            Some(_) => label += &format!("  {} {}", tr(["nét", "width"]), self.width),
         }
         let size = text_size(dc, &label, dpi_px(LABEL_PX));
         let (w, h) = (size.0 + dpi_px(20), size.1 + dpi_px(4));
@@ -466,7 +481,13 @@ impl Overlay {
                 Button::Tool(k @ (Kind::Line | Kind::Arrow | Kind::Box)) => {
                     let mut icon = Shape::new(k, swap_rb(ink), dpi_px(if k == Kind::Arrow { 1 } else { 2 }), a);
                     icon.drag_to(z);
-                    draw_shapes(dc, [&icon], r, (0, 0));
+                    draw_shapes(dc, &self.shot, [&icon], r, (0, 0));
+                }
+                Button::Tool(Kind::Mosaic) => {
+                    let (n, c) = (dpi_px(4), ((r.l + r.r) / 2, (r.t + r.b) / 2));
+                    for (x, y) in [(-1, -1), (1, -1), (0, 0), (-1, 1), (1, 1)] {
+                        fill(dc, Rect::new(c.0 + x * n - n / 2, c.1 + y * n - n / 2, n, n), ink);
+                    }
                 }
                 Button::Color => {
                     let c = Rect::from_points(a, z);
@@ -647,7 +668,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             }
         }
         WM_KEYDOWN if is_down(VK_CONTROL) => match wp as u8 {
-            b'C' | b'S' if is_down(VK_SHIFT) => perform(hwnd, state, Button::SaveTo),
+            b'S' if is_down(VK_SHIFT) => perform(hwnd, state, Button::SaveTo),
+            b'Z' if is_down(VK_SHIFT) => (*state).redo(),
             b'C' => perform(hwnd, state, Button::Copy),
             b'S' => perform(hwnd, state, Button::Save),
             b'P' => perform(hwnd, state, Button::Print),

@@ -152,7 +152,7 @@ mod tests {
                         if r <= l {
                             continue;
                         }
-                        let (side, bar) = place_bars(Rect { l, t, r, b }, mon, 28, 6, 8, 5);
+                        let (side, bar) = place_bars(Rect { l, t, r, b }, mon, 28, 6, 9, 5);
                         for x in [side, bar] {
                             assert_eq!(x.intersect(&mon), x, "{l},{t},{r},{b}");
                         }

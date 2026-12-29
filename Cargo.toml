@@ -1,6 +1,6 @@
 [package]
 name = "snap_app"
-version = "1.5.0"
+version = "1.6.0"
 repository = "https://github.com/slimetan/snap_app"
 homepage = "https://slimetan.3ktan.com"
 edition = "2024"

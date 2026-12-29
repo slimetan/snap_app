@@ -6,8 +6,9 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Graphics::GdiPlus::*;
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 
+use crate::bitmap::Bitmap;
 use crate::geom::Rect;
-use crate::ui::{swap_rb, with_font};
+use crate::ui::{fill, swap_rb, with_font};
 
 /// GDI+ chỉ được nạp trong lúc giá trị này còn sống.
 pub struct Gdiplus(usize);
@@ -34,6 +35,8 @@ pub enum Kind {
     Arrow,
     Box,
     Marker,
+    /// Che bằng ô vuông.
+    Mosaic,
     Text,
 }
 
@@ -71,7 +74,7 @@ pub struct Shape {
 
 impl Shape {
     pub fn new(kind: Kind, color: u32, width: i32, at: (i32, i32)) -> Self {
-        let pts = if matches!(kind, Kind::Line | Kind::Arrow | Kind::Box) { vec![at, at] } else { vec![at] };
+        let pts = if matches!(kind, Kind::Line | Kind::Arrow | Kind::Box | Kind::Mosaic) { vec![at, at] } else { vec![at] };
         Self { kind, color, width, pts, text: Vec::new(), font: Font::default() }
     }
 
@@ -82,20 +85,30 @@ impl Shape {
                     self.pts.push(p);
                 }
             }
-            Kind::Line | Kind::Arrow | Kind::Box => self.pts[1] = p,
+            Kind::Line | Kind::Arrow | Kind::Box | Kind::Mosaic => self.pts[1] = p,
             Kind::Text => self.pts[0] = p,
         }
     }
 }
 
+/// Cạnh ô vuông che ảnh theo độ dày nét đang chọn; nhỏ hơn nữa thì chữ thường còn đoán ra được.
+pub fn mosaic_cell(width: i32) -> i32 {
+    8 + width * 2
+}
+
 /// Vẽ các hình lên `dc`, chỉ trong `clip`; điểm `origin` của màn hình nằm ở (0, 0) của `dc`.
-pub fn draw_shapes<'a>(dc: HDC, shapes: impl IntoIterator<Item = &'a Shape>, clip: Rect, origin: (i32, i32)) {
+/// `shot`: ảnh gốc, cho hình che ô vuông.
+pub fn draw_shapes<'a>(dc: HDC, shot: &Bitmap, shapes: impl IntoIterator<Item = &'a Shape>, clip: Rect, origin: (i32, i32)) {
     if clip.is_empty() {
         return;
     }
     for s in shapes {
         if s.kind == Kind::Text {
             unsafe { draw_text(dc, s, clip, origin) };
+            continue;
+        }
+        if s.kind == Kind::Mosaic {
+            draw_mosaic(dc, shot, s, clip, origin);
             continue;
         }
         unsafe {
@@ -109,6 +122,21 @@ pub fn draw_shapes<'a>(dc: HDC, shapes: impl IntoIterator<Item = &'a Shape>, cli
             GdipSetClipRectI(g, clip.l, clip.t, clip.w(), clip.h(), CombineModeReplace);
             draw_one(g, s);
             GdipDeleteGraphics(g);
+        }
+    }
+}
+
+/// Màu ô lấy từ ảnh gốc chứ không từ `dc`, nên vẽ lại một phần vẫn ra đúng ô cũ.
+fn draw_mosaic(dc: HDC, shot: &Bitmap, s: &Shape, clip: Rect, origin: (i32, i32)) {
+    let area = Rect::from_points(s.pts[0], s.pts[1]).intersect(&Rect::new(0, 0, shot.w, shot.h));
+    let cell = mosaic_cell(s.width);
+    for y in (area.t..area.b).step_by(cell as usize) {
+        for x in (area.l..area.r).step_by(cell as usize) {
+            let block = Rect::new(x, y, cell, cell).intersect(&area);
+            let r = block.intersect(&clip);
+            if !r.is_empty() {
+                fill(dc, Rect::new(r.l - origin.0, r.t - origin.1, r.w(), r.h()), swap_rb(shot.average(block)));
+            }
         }
     }
 }
@@ -188,7 +216,7 @@ unsafe fn draw_one(g: *mut GpGraphics, s: &Shape) {
             ];
             GdipFillPolygon(g, brush.cast(), tip.as_ptr(), 3, FillModeAlternate);
         }
-        Kind::Arrow | Kind::Text => {}
+        Kind::Arrow | Kind::Mosaic | Kind::Text => {}
     }
     GdipDeletePen(pen);
     GdipDeleteBrush(brush.cast());
@@ -197,7 +225,6 @@ unsafe fn draw_one(g: *mut GpGraphics, s: &Shape) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bitmap::Bitmap;
 
     fn text_shape(s: &str, style: i32) -> Shape {
         let mut shape = Shape::new(Kind::Text, 0xFF0000, 3, (10, 10));
@@ -210,7 +237,7 @@ mod tests {
     fn caret_follows_the_text_and_empty_text_is_fine() {
         let img = Bitmap::new(300, 200).unwrap();
         let (empty, one, two) = (text_shape("", 0), text_shape("Chữ", 0), text_shape("Chữ\nb", 0));
-        draw_shapes(img.dc, [&empty], Rect::new(0, 0, 300, 200), (0, 0));
+        draw_shapes(img.dc, &img, [&empty], Rect::new(0, 0, 300, 200), (0, 0));
         let at = [&empty, &one, &two].map(|s| caret(img.dc, s));
         assert_eq!((at[0].l, at[0].t), (11, 10));
         assert!(at[1].l > at[0].l && at[1].t == 10);
@@ -218,11 +245,36 @@ mod tests {
     }
 
     #[test]
+    fn mosaic_hides_details_and_repaints_the_same() {
+        let (w, h) = (90, 70);
+        let full = Rect::new(0, 0, w, h);
+        let mut shot = Bitmap::new(w, h).unwrap();
+        shot.pixels().iter_mut().enumerate().for_each(|(i, p)| *p = (i as u32).wrapping_mul(0x9E37_79B1) & 0xFF_FFFF);
+        let mut shape = Shape::new(Kind::Mosaic, 0, 3, (75, 60)); // kéo ngược lên trên
+        shape.drag_to((10, 5));
+        let paint = |clips: &[Rect]| {
+            let mut out = Bitmap::new(w, h).unwrap();
+            unsafe { BitBlt(out.dc, 0, 0, w, h, shot.dc, 0, 0, SRCCOPY) };
+            clips.iter().for_each(|c| draw_shapes(out.dc, &shot, [&shape], *c, (0, 0)));
+            out.pixels().iter().map(|p| p & 0xFF_FFFF).collect::<Vec<_>>()
+        };
+        let whole = paint(&[full]);
+        assert_eq!(whole, paint(&[Rect::new(0, 0, 33, h), Rect::new(33, 0, w - 33, 41), Rect::new(33, 41, w - 33, h - 41)]));
+        let at = |x: i32, y: i32| whole[(y * w + x) as usize];
+        let cell = mosaic_cell(3);
+        assert!((0..cell).all(|i| at(10 + i, 5) == at(10, 5) && at(10, 5 + i) == at(10, 5)));
+        assert_ne!(at(10, 5), at(10 + cell, 5));
+        // ngoài hình giữ nguyên ảnh gốc
+        assert_eq!(at(9, 5), (5 * w as u32 + 9).wrapping_mul(0x9E37_79B1) & 0xFF_FFFF);
+        assert_eq!(shot.average(Rect::new(4, 4, 1, 1)), at(4, 4));
+    }
+
+    #[test]
     fn every_style_changes_the_pixels() {
         let mut seen = Vec::new();
         for style in [0, Font::BOLD, Font::ITALIC, Font::UNDERLINE, Font::STRIKE] {
             let mut img = Bitmap::new(300, 60).unwrap();
-            draw_shapes(img.dc, [&text_shape("Chữ mẫu", style)], Rect::new(0, 0, 300, 60), (0, 0));
+            draw_shapes(img.dc, &img, [&text_shape("Chữ mẫu", style)], Rect::new(0, 0, 300, 60), (0, 0));
             let pixels = img.pixels().to_vec();
             assert!(!seen.contains(&pixels), "kiểu {style}");
             seen.push(pixels);
