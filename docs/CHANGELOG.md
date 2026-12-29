@@ -1,5 +1,8 @@
 # Nhật ký
 
+## Phase 07 (2026-12-29)
+- 1.4.0. Tự cập nhật từ GitHub Releases: báo ở khay khi có bản mới, cập nhật bằng 1 mục trong menu chuột phải.
+
 ## Phase 06 (2026-12-25)
 - 1.3.0. Giao diện mới: bảng màu tối và sáng, nút và thẻ bo tròn, không bóng đổ; đổi trong Tùy chọn, mặc định tối, nhớ cho lần sau.
 - Hộp thoại Tùy chọn vẽ lại; đổi ngôn ngữ rồi bấm Áp dụng thì đổi ngay cả chữ trong hộp thoại.

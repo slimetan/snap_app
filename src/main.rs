@@ -11,6 +11,7 @@ mod options;
 mod output;
 mod overlay;
 mod ui;
+mod update;
 
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -26,10 +27,17 @@ const CLASS: *const u16 = if cfg!(debug_assertions) { w!("snap_app_main_dev") } 
 const WM_TRAY: u32 = WM_APP;
 /// Bản mở lần hai gửi tin này cho bản đang chạy.
 const WM_CAPTURE: u32 = WM_APP + 1;
+/// Luồng cập nhật xong việc: wp = `UPDATE_*`, lp = 1 nếu thành công.
+const WM_UPDATE: u32 = WM_APP + 2;
+const UPDATE_CHECKED: usize = 0;
+const UPDATE_ASKED: usize = 1;
+const UPDATE_INSTALLED: usize = 2;
 const KEY_REGION: i32 = 1;
 const KEY_FULL: i32 = 2;
 const KEY_FRAME: i32 = 3;
 const RETRY_TIMER: usize = 1;
+const UPDATE_TIMER: usize = 2;
+const RESTART_TIMER: usize = 3;
 
 pub const SAVE_FAILED: [&str; 2] =
     ["Không lưu được ảnh, xem lại nơi lưu trong Tùy chọn.", "Could not save the image. Check the save folder in Options."];
@@ -39,10 +47,12 @@ const MENU_FULL: usize = 2;
 const MENU_FRAME: usize = 3;
 const MENU_OPTIONS: usize = 4;
 const MENU_EXIT: usize = 5;
+const MENU_UPDATE: usize = 6;
 
 thread_local! {
     static MAIN: Cell<HWND> = const { Cell::new(null_mut()) };
     static OPTIONS_OPEN: Cell<bool> = const { Cell::new(false) };
+    static UPDATING: Cell<bool> = const { Cell::new(false) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -82,6 +92,7 @@ fn main() {
         tray(NIM_ADD, None);
         frame::sync();
         refresh_hotkeys();
+        SetTimer(hwnd, UPDATE_TIMER, 60_000, None); // lúc Windows vừa khởi động thường chưa có mạng
 
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -200,6 +211,39 @@ fn save_full() {
     }
 }
 
+/// Chạy `work` ở luồng riêng, xong thì gửi `WM_UPDATE` với `kind`.
+fn update_in_background(kind: usize, work: fn() -> bool) {
+    if UPDATING.replace(true) {
+        return;
+    }
+    let hwnd = MAIN.get() as usize;
+    std::thread::spawn(move || unsafe { PostMessageW(hwnd as HWND, WM_UPDATE, kind, work() as LPARAM) });
+}
+
+fn update_finished(kind: usize, ok: bool) {
+    UPDATING.set(false);
+    match (kind, ok, update::found()) {
+        (UPDATE_INSTALLED, true, _) => unsafe {
+            UPDATING.set(true); // chờ mở lại, không cho bấm thêm
+            SetTimer(MAIN.get(), RESTART_TIMER, 500, None);
+        },
+        (UPDATE_INSTALLED, ..) => alert(tr([
+            "Chưa cập nhật được. Xem lại mạng và thư mục chứa app có ghi được không.",
+            "Could not update. Check the network and that the app folder is writable.",
+        ])),
+        (_, true, Some(version)) => {
+            unsafe { KillTimer(MAIN.get(), UPDATE_TIMER) }; // đã báo rồi, không nhắc lại mỗi ngày
+            alert(&format!("{} {version}. {}", tr(["Có bản", "Version"]), tr([
+                "Bấm chuột phải vào icon này để cập nhật.",
+                "is available. Right-click this icon to update.",
+            ])));
+        }
+        (UPDATE_ASKED, true, None) => alert(tr(["Đang dùng bản mới nhất.", "You have the latest version."])),
+        (UPDATE_ASKED, false, _) => alert(tr(["Không kiểm tra được bản mới, xem lại mạng.", "Could not check for updates. Check the network."])),
+        _ => {}
+    }
+}
+
 fn show_options() {
     OPTIONS_OPEN.set(true);
     options::show();
@@ -214,6 +258,12 @@ unsafe fn show_menu(hwnd: HWND) {
     let check = if config::get().frame_on != 0 { MF_CHECKED } else { MF_UNCHECKED };
     add(check, MENU_FRAME, ["Khung nổi", "Floating frame"]);
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
+    let update = match update::found() {
+        Some(version) => format!("{} {version}", tr(["Cập nhật lên bản", "Update to"])),
+        None => tr(["Kiểm tra bản mới", "Check for updates"]).into(),
+    };
+    let grayed = if UPDATING.get() { MF_GRAYED } else { MF_ENABLED };
+    AppendMenuW(menu, MF_STRING | grayed, MENU_UPDATE, wide(&update).as_ptr());
     add(0, MENU_OPTIONS, ["Tùy chọn...", "Options..."]);
     add(0, MENU_EXIT, ["Thoát", "Exit"]);
     SetMenuDefaultItem(menu, MENU_REGION as u32, 0);
@@ -230,6 +280,11 @@ unsafe fn show_menu(hwnd: HWND) {
             frame::sync();
             refresh_hotkeys();
         }
+        MENU_UPDATE if update::found().is_some() => {
+            alert(tr(["Đang tải bản mới, xong app tự mở lại.", "Downloading, the app will restart when done."]));
+            update_in_background(UPDATE_INSTALLED, update::install);
+        }
+        MENU_UPDATE => update_in_background(UPDATE_ASKED, update::check),
         MENU_OPTIONS => show_options(),
         MENU_EXIT => {
             DestroyWindow(hwnd);
@@ -252,6 +307,20 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             WM_RBUTTONUP => show_menu(hwnd),
             _ => {}
         },
+        WM_UPDATE => update_finished(wp, lp != 0),
+        WM_TIMER if wp == UPDATE_TIMER => {
+            update::clean();
+            SetTimer(hwnd, UPDATE_TIMER, 24 * 60 * 60 * 1000, None);
+            update_in_background(UPDATE_CHECKED, update::check);
+        }
+        // đang chụp hoặc đang mở Tùy chọn thì chờ làm xong
+        WM_TIMER if wp == RESTART_TIMER => {
+            if !OPTIONS_OPEN.get() && !overlay::is_open() {
+                KillTimer(hwnd, RESTART_TIMER);
+                DestroyWindow(hwnd);
+                update::restart();
+            }
+        }
         WM_TIMER => {
             if register_hotkeys() {
                 KillTimer(hwnd, RETRY_TIMER);
